@@ -13,6 +13,15 @@ const validServerEnvInput = {
   LOG_REDACT_EXTRA_PATHS: '',
   DATABASE_URL: 'postgresql://user:pass@ep-pooler.neon.tech/ceiltutor?sslmode=require',
   DIRECT_DATABASE_URL: 'postgresql://user:pass@ep-direct.neon.tech/ceiltutor?sslmode=require',
+  DB_POOL_MAX: '10',
+  DB_POOL_IDLE_TIMEOUT_MS: '15000',
+  DB_POOL_CONNECTION_TIMEOUT_MS: '5000',
+  DB_STATEMENT_TIMEOUT_MS: '10000',
+  DB_DEFAULT_PAGE_LIMIT: '20',
+  DB_MAX_PAGE_LIMIT: '100',
+  DB_SLOW_QUERY_THRESHOLD_MS: '200',
+  DB_HEAVY_QUERY_MAX_CONCURRENCY: '2',
+  DB_HEAVY_QUERY_QUEUE_LIMIT: '10',
   BETTER_AUTH_SECRET: 'a'.repeat(32),
   BETTER_AUTH_URL: 'http://localhost:3000',
   GEMINI_API_KEY: 'test-gemini-key',
@@ -54,6 +63,15 @@ describe('Zod environment validators', () => {
     expect(parsed.API_RATE_LIMIT_PER_MIN).toBe(60)
     expect(parsed.AI_RATE_LIMIT_PER_MIN).toBe(10)
     expect(parsed.LLM_MAX_CONCURRENCY).toBe(15)
+    expect(parsed.DB_POOL_MAX).toBe(10)
+    expect(parsed.DB_POOL_IDLE_TIMEOUT_MS).toBe(15000)
+    expect(parsed.DB_POOL_CONNECTION_TIMEOUT_MS).toBe(5000)
+    expect(parsed.DB_STATEMENT_TIMEOUT_MS).toBe(10000)
+    expect(parsed.DB_DEFAULT_PAGE_LIMIT).toBe(20)
+    expect(parsed.DB_MAX_PAGE_LIMIT).toBe(100)
+    expect(parsed.DB_SLOW_QUERY_THRESHOLD_MS).toBe(200)
+    expect(parsed.DB_HEAVY_QUERY_MAX_CONCURRENCY).toBe(2)
+    expect(parsed.DB_HEAVY_QUERY_QUEUE_LIMIT).toBe(10)
     expect(parsed.CLOUDFLARE_AI_GATEWAY_URL).toBeUndefined()
   })
 
@@ -94,6 +112,24 @@ describe('Zod environment validators', () => {
         DATABASE_URL: 'not-a-url'
       })
     ).toThrow(/Invalid server environment variables/)
+  })
+
+  it('rejects invalid DB pagination limits or heavy query concurrency exceeding pool max', () => {
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        DB_DEFAULT_PAGE_LIMIT: '120',
+        DB_MAX_PAGE_LIMIT: '100'
+      })
+    ).toThrow(/DB_DEFAULT_PAGE_LIMIT/)
+
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        DB_POOL_MAX: '5',
+        DB_HEAVY_QUERY_MAX_CONCURRENCY: '5'
+      })
+    ).toThrow(/DB_HEAVY_QUERY_MAX_CONCURRENCY/)
   })
 
   it('requires DIRECT_DATABASE_URL for migrations', () => {

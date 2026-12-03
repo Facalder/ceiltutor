@@ -22,6 +22,15 @@ export const serverEnvSchema = z
     LOG_REDACT_EXTRA_PATHS: z.string().default(''),
     DATABASE_URL: z.string().url('DATABASE_URL harus berupa URL PostgreSQL valid'),
     DIRECT_DATABASE_URL: z.string().url('DIRECT_DATABASE_URL harus berupa URL valid').optional(),
+    DB_POOL_MAX: z.coerce.number().int().positive(),
+    DB_POOL_IDLE_TIMEOUT_MS: z.coerce.number().int().positive(),
+    DB_POOL_CONNECTION_TIMEOUT_MS: z.coerce.number().int().positive(),
+    DB_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive(),
+    DB_DEFAULT_PAGE_LIMIT: z.coerce.number().int().positive(),
+    DB_MAX_PAGE_LIMIT: z.coerce.number().int().positive(),
+    DB_SLOW_QUERY_THRESHOLD_MS: z.coerce.number().int().positive(),
+    DB_HEAVY_QUERY_MAX_CONCURRENCY: z.coerce.number().int().positive(),
+    DB_HEAVY_QUERY_QUEUE_LIMIT: z.coerce.number().int().positive(),
     BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET minimal 32 karakter'),
     BETTER_AUTH_URL: z.string().url('BETTER_AUTH_URL harus berupa URL valid'),
     GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY wajib diisi'),
@@ -48,6 +57,22 @@ export const serverEnvSchema = z
     SECURITY_HSTS_MAX_AGE: z.coerce.number().int().nonnegative()
   })
   .superRefine((data, ctx) => {
+    if (data.DB_DEFAULT_PAGE_LIMIT > data.DB_MAX_PAGE_LIMIT) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_DEFAULT_PAGE_LIMIT'],
+        message: 'DB_DEFAULT_PAGE_LIMIT tidak boleh melebihi DB_MAX_PAGE_LIMIT'
+      })
+    }
+
+    if (data.DB_HEAVY_QUERY_MAX_CONCURRENCY >= data.DB_POOL_MAX) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DB_HEAVY_QUERY_MAX_CONCURRENCY'],
+        message: 'DB_HEAVY_QUERY_MAX_CONCURRENCY harus lebih kecil dari DB_POOL_MAX'
+      })
+    }
+
     if (data.CACHE_DRIVER !== 'cloudflare-kv') {
       return
     }
