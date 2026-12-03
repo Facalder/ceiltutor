@@ -158,4 +158,47 @@ describe('official Cloudflare Rate Limiting and AI Gateway config', () => {
 
     expect(seenKeys).toEqual(['api:anonymous', 'api:anonymous'])
   })
+
+  it('prefers authenticated userId over shared lab NAT IP for rate limit keys', async () => {
+    stubBaseEnv({ TRUST_PROXY_HEADERS: 'true', RATE_LIMIT_DRIVER: 'memory' })
+
+    const seenKeys: string[] = []
+    const app = new Hono<AppEnv>()
+    app.use('*', async (c, next) => {
+      const testUser = c.req.header('x-test-user')
+      if (testUser) {
+        c.set('userId', testUser)
+      }
+      await next()
+    })
+    app.use(
+      '*',
+      rateLimitMiddleware({
+        scope: 'ai',
+        limit: 10,
+        binding: {
+          limit: async ({ key }) => {
+            seenKeys.push(key)
+            return { success: true }
+          }
+        }
+      })
+    )
+    app.post('/chat', (c) => c.json({ ok: true }))
+
+    await app.request('/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.50', 'x-test-user': 'student-1' }
+    })
+    await app.request('/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.50', 'x-test-user': 'student-2' }
+    })
+    await app.request('/chat', {
+      method: 'POST',
+      headers: { 'x-forwarded-for': '203.0.113.50' }
+    })
+
+    expect(seenKeys).toEqual(['ai:user:student-1', 'ai:user:student-2', 'ai:203.0.113.50'])
+  })
 })
