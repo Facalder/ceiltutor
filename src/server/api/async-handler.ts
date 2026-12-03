@@ -1,14 +1,25 @@
 import 'server-only'
-import type { Context } from 'hono'
-import { RequestTimeoutError, ValidationError } from '@/server/api/errors'
+import type { Context, Input } from 'hono'
+import type { BlankInput } from 'hono/types'
+import {
+  RequestTimeoutError,
+  ValidationError,
+  type ValidationIssueLike,
+  formatValidationIssues
+} from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { ZodError } from 'zod'
 
-export type HonoAsyncRouteHandler = (c: Context<AppEnv>) => Promise<Response>
+export type HonoAsyncRouteHandler<P extends string = string, I extends Input = BlankInput> = (
+  c: Context<AppEnv, P, I>
+) => Promise<Response>
 
 export interface AsyncHandlerOptions {
   timeoutMs?: number
 }
+
+export type ZodValidationResult =
+  | { success: true; data: unknown }
+  | { success: false; error: { issues: readonly ValidationIssueLike[] } }
 
 export async function withTimeout<T>(
   operation: Promise<T> | ((signal: AbortSignal) => Promise<T>),
@@ -35,10 +46,10 @@ export async function withTimeout<T>(
   }
 }
 
-export function asyncHandler(
-  handler: HonoAsyncRouteHandler,
+export function asyncHandler<P extends string = string, I extends Input = BlankInput>(
+  handler: HonoAsyncRouteHandler<P, I>,
   options?: AsyncHandlerOptions
-): HonoAsyncRouteHandler {
+): HonoAsyncRouteHandler<P, I> {
   return async (c) => {
     if (options?.timeoutMs) {
       return await withTimeout(() => handler(c), options.timeoutMs)
@@ -47,14 +58,11 @@ export function asyncHandler(
   }
 }
 
-export function zodValidationHook(
-  result: { success: true; data: unknown } | { success: false; error: ZodError }
-): void {
+export function zodValidationHook(result: ZodValidationResult): void {
   if (!result.success) {
-    const issues = result.error.issues.map((issue) => ({
-      path: issue.path.join('.'),
-      message: issue.message
-    }))
-    throw new ValidationError('Data masukan tidak valid', issues)
+    throw new ValidationError(
+      'Data masukan tidak valid',
+      formatValidationIssues(result.error.issues)
+    )
   }
 }

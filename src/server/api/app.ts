@@ -30,10 +30,10 @@ export function createApiApp(options?: CreateApiAppOptions) {
     )
   }
 
-  app.route('/health', healthRoutes)
-
   app.notFound(notFoundHandler)
   app.onError(globalErrorHandler)
 
-  return app
+  return app.route('/health', healthRoutes)
 }
+
+export type AppType = ReturnType<typeof createApiApp>

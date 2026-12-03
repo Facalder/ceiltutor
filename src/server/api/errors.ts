@@ -101,17 +101,32 @@ export class ServiceUnavailableError extends AppError {
   }
 }
 
+export interface ValidationIssueLike {
+  path: readonly PropertyKey[]
+  message: string
+}
+
+export interface FormattedValidationIssue {
+  path: string
+  message: string
+}
+
+export function formatValidationIssues(
+  issues: readonly ValidationIssueLike[]
+): FormattedValidationIssue[] {
+  return issues.map((issue) => ({
+    path: issue.path.map((segment) => String(segment)).join('.'),
+    message: issue.message
+  }))
+}
+
 export function toAppError(error: unknown): AppError {
   if (error instanceof AppError) {
     return error
   }
 
   if (error instanceof ZodError) {
-    const issues = error.issues.map((issue) => ({
-      path: issue.path.join('.'),
-      message: issue.message
-    }))
-    return new ValidationError('Validasi payload gagal', issues)
+    return new ValidationError('Validasi payload gagal', formatValidationIssues(error.issues))
   }
 
   if (error instanceof HTTPException) {
