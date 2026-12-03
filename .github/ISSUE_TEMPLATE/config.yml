@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Panduan Kontribusi
+    url: ../../blob/main/CONTRIBUTING.md
+    about: Baca aturan commit Bahasa Indonesia, branching, dan standar kode sebelum berkontribusi.
+  - name: Pelaporan Kerentanan Keamanan
+    url: ../../blob/main/SECURITY.md
+    about: Laporkan isu keamanan atau blinding leak secara privat sesuai kebijakan keamanan proyek.

@@ -1,0 +1,104 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
+
+import { resetServerEnvCache } from '@/server/env'
+import { createLogger, resetLoggerCache } from '@/server/logging/logger'
+
+function stubLoggerEnv(overrides?: Record<string, string>) {
+  const base: Record<string, string> = {
+    NODE_ENV: 'test',
+    APP_NAME: 'ceiltutor',
+    LOG_LEVEL: 'info',
+    LOG_REDACT_CENSOR: '[MASKED]',
+    LOG_REDACT_EXTRA_PATHS: 'customSecret,nested.extraField',
+    DATABASE_URL: 'postgresql://user:pass@ep-pooler.neon.tech/ceiltutor?sslmode=require',
+    BETTER_AUTH_SECRET: 'a'.repeat(32),
+    BETTER_AUTH_URL: 'http://localhost:3000',
+    GEMINI_API_KEY: 'test-key',
+    GEMINI_MODEL_ID: 'gemini-2.5-flash',
+    GEMINI_TEMPERATURE: '0.2',
+    GEMINI_TOP_P: '0.95',
+    GEMINI_TIMEOUT_MS: '20000',
+    LLM_MAX_CONCURRENCY: '15',
+    CACHE_DRIVER: 'memory',
+    CACHE_DEFAULT_TTL_SECONDS: '300',
+    CLOUDFLARE_KV_API_BASE_URL: 'https://api.cloudflare.com/client/v4',
+    CLOUDFLARE_KV_TIMEOUT_MS: '3000',
+    RATE_LIMIT_DRIVER: 'memory',
+    RATE_LIMIT_WINDOW_SECONDS: '60',
+    RATE_LIMIT_STANDARD_HEADERS: 'draft-6',
+    TRUST_PROXY_HEADERS: 'false',
+    API_RATE_LIMIT_PER_MIN: '60',
+    AI_RATE_LIMIT_PER_MIN: '10',
+    SECURITY_HSTS_MAX_AGE: '31536000',
+    ...overrides
+  }
+  for (const [key, value] of Object.entries(base)) {
+    vi.stubEnv(key, value)
+  }
+}
+
+describe('structured pino logger redaction', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    resetServerEnvCache()
+    resetLoggerCache()
+  })
+
+  it('redacts root, nested, header, and extra configured paths with LOG_REDACT_CENSOR', () => {
+    stubLoggerEnv()
+    const chunks: string[] = []
+    const logger = createLogger({
+      write: (chunk: string) => {
+        chunks.push(chunk)
+      }
+    })
+
+    logger.info(
+      {
+        token: 'root-token',
+        customSecret: 'extra-root-secret',
+        nested: {
+          GEMINI_API_KEY: 'gemini-secret',
+          extraField: 'extra-nested-secret'
+        },
+        err: {
+          config: {
+            headers: {
+              authorization: 'Bearer top-secret',
+              'cf-aig-authorization': 'Bearer gw-secret'
+            }
+          }
+        },
+        req: {
+          headers: {
+            cookie: 'session=abc',
+            'x-api-key': 'raw-api-key'
+          }
+        },
+        safeField: 'visible-value'
+      },
+      'Redaction verification log'
+    )
+
+    expect(chunks).toHaveLength(1)
+    const logged = JSON.parse(chunks[0] ?? '{}') as Record<string, unknown>
+    expect(logged.token).toBe('[MASKED]')
+    expect(logged.customSecret).toBe('[MASKED]')
+    expect(logged.safeField).toBe('visible-value')
+
+    const nested = logged.nested as Record<string, unknown>
+    expect(nested.GEMINI_API_KEY).toBe('[MASKED]')
+    expect(nested.extraField).toBe('[MASKED]')
+
+    const errHeaders = ((logged.err as Record<string, unknown>).config as Record<string, unknown>)
+      .headers as Record<string, unknown>
+    expect(errHeaders.authorization).toBe('[MASKED]')
+    expect(errHeaders['cf-aig-authorization']).toBe('[MASKED]')
+
+    const reqHeaders = (logged.req as Record<string, unknown>).headers as Record<string, unknown>
+    expect(reqHeaders.cookie).toBe('[MASKED]')
+    expect(reqHeaders['x-api-key']).toBe('[MASKED]')
+  })
+})

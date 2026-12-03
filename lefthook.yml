@@ -1,0 +1,23 @@
+pre-commit:
+  parallel: false
+  commands:
+    format:
+      glob: '*.{ts,tsx,js,jsx,mjs,cjs,json,css,md}'
+      run: bunx oxfmt --no-error-on-unmatched-pattern --check {staged_files}
+    lint:
+      glob: '*.{ts,tsx,js,jsx,mjs,cjs}'
+      run: bunx oxlint {staged_files}
+    typecheck:
+      run: bunx tsc --noEmit
+    rules:
+      run: bun run check:rules
+
+commit-msg:
+  commands:
+    commitlint:
+      run: bunx commitlint --edit {1}
+
+pre-push:
+  commands:
+    unit-tests:
+      run: bun run test:unit

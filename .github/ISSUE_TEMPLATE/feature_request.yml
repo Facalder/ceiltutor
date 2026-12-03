@@ -1,0 +1,27 @@
+name: Usulan Fitur / Perubahan Riset
+description: Ajukan pengembangan fitur atau penyempurnaan instrumen riset CeilTutor
+title: 'feat(<ruang-lingkup>): '
+labels: ['enhancement']
+body:
+  - type: textarea
+    id: tujuan
+    attributes:
+      label: Tujuan & Latar Belakang
+      description: Jelaskan kebutuhan fitur atau kaitannya dengan protokol eksperimen.
+    validations:
+      required: true
+  - type: textarea
+    id: solusi
+    attributes:
+      label: Rancangan Solusi yang Diusulkan
+      description: Jelaskan perubahan minimal yang efektif beserta dampaknya ke schema/API/UI.
+    validations:
+      required: true
+  - type: checkboxes
+    id: dampak_eksperimen
+    attributes:
+      label: Dampak terhadap Integritas Eksperimen
+      options:
+        - label: Memengaruhi logika HC0–HC3 atau system prompt (perlu review peneliti sebelum freeze)
+        - label: Memengaruhi skema database atau kontrak blind export
+        - label: Tidak mengubah perlakuan eksperimen (hanya perbaikan infrastruktur/UI)

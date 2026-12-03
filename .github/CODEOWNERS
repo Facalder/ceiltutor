@@ -1,0 +1,8 @@
+# Ganti @PEMILIK_REPO dengan username GitHub pemilik/peneliti utama sebelum mengaktifkan branch protection.
+# * @PEMILIK_REPO
+# /AGENTS.md @PEMILIK_REPO
+# /LICENSE @PEMILIK_REPO
+# /src/server/policy/ @PEMILIK_REPO
+# /src/server/llm/ @PEMILIK_REPO
+# /docs/experiment-protocol.md @PEMILIK_REPO
+# /docs/prompt-registry.md @PEMILIK_REPO

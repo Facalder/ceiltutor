@@ -1,0 +1,28 @@
+CeilTutor Proprietary Research Software License
+Copyright (c) 2026 Penulis & Tim Riset CeilTutor. Hak Cipta Dilindungi (All Rights Reserved).
+
+1. STATUS NON-OPEN-SOURCE
+Perangkat lunak ini beserta seluruh kode sumber, dokumentasi protokol eksperimen,
+instrumen riset, dan konfigurasinya BUKAN perangkat lunak open source. Tidak ada
+lisensi publik yang diberikan untuk menyalin, memodifikasi secara mandiri,
+mendistribusikan ulang, menjual, atau menggunakan perangkat lunak ini di luar
+kepentingan penelitian resmi CeilTutor tanpa izin tertulis dari Pemilik Proyek.
+
+2. HAK KONTRIBUSI YANG DIIZINKAN (CONTRIBUTOR GRANT)
+Kontributor yang berpartisipasi melalui fork atau Pull Request yang disetujui
+diperbolehkan membaca, menjalankan secara lokal, dan memodifikasi kode semata-mata
+untuk tujuan pengembangan, perbaikan bug, atau peningkatan kualitas proyek CeilTutor.
+
+Dengan mengajukan kontribusi (Pull Request, commit, atau patch) ke repositori ini,
+Kontributor menyatakan bahwa:
+(a) kontribusi tersebut adalah karya asli Kontributor atau Kontributor memiliki hak
+    penuh untuk menyerahkannya; dan
+(b) Kontributor memberikan hak dan lisensi non-eksklusif, berlaku di seluruh dunia,
+    bebas royalti, dan tidak dapat dibatalkan kepada Pemilik Proyek untuk
+    menggunakan, memodifikasi, menggabungkan, serta mempertahankan kontribusi
+    tersebut di bawah lisensi proprietary proyek ini.
+
+3. PEMBATASAN
+Pengajuan kontribusi tidak memberikan hak kepada Kontributor maupun pihak ketiga
+untuk mendistribusikan ulang repositori ini sebagai proyek terpisah atau produk
+turunan tanpa persetujuan tertulis Pemilik Proyek.

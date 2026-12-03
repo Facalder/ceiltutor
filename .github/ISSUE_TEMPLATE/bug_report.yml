@@ -1,0 +1,47 @@
+name: Laporan Bug
+description: Laporkan bug atau anomali perilaku sistem (gunakan data dummy, jangan sertakan kredensial)
+title: 'fix(<ruang-lingkup>): '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Jika temuan berkaitan dengan kerentanan keamanan atau kebocoran kondisi eksperimen, jangan buat Issue publik—ikuti panduan di `SECURITY.md`.
+  - type: textarea
+    id: ringkasan
+    attributes:
+      label: Ringkasan Masalah
+      description: Jelaskan bug yang terjadi secara singkat dan jelas dalam Bahasa Indonesia.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduksi
+    attributes:
+      label: Langkah Reproduksi
+      description: Tuliskan langkah untuk memicu masalah ini.
+      placeholder: |
+        1. Masuk ke halaman ...
+        2. Kirim request / klik ...
+        3. Muncul error ...
+    validations:
+      required: true
+  - type: textarea
+    id: ekspektasi
+    attributes:
+      label: Perilaku yang Diharapkan vs Aktual
+      description: Bandingkan hasil yang seharusnya dengan hasil yang terjadi.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area Terdampak
+      options:
+        - Policy HC0-HC3 / LLM
+        - API Hono / Rate Limit / Cache
+        - Database Neon / Drizzle
+        - Auth / RBAC / Consent
+        - Frontend Base UI / TanStack Query
+        - CI / CT / Testing
+    validations:
+      required: true

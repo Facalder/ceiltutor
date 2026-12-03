@@ -1,0 +1,131 @@
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
+
+import { parseMigrationEnv, parseServerEnv } from '@/server/env'
+import { parsePublicEnv, resolveApiBasePath } from '@/shared/env'
+
+const validServerEnvInput = {
+  NODE_ENV: 'test',
+  APP_NAME: 'ceiltutor',
+  LOG_LEVEL: 'silent',
+  LOG_REDACT_CENSOR: '[REDACTED]',
+  LOG_REDACT_EXTRA_PATHS: '',
+  DATABASE_URL: 'postgresql://user:pass@ep-pooler.neon.tech/ceiltutor?sslmode=require',
+  DIRECT_DATABASE_URL: 'postgresql://user:pass@ep-direct.neon.tech/ceiltutor?sslmode=require',
+  BETTER_AUTH_SECRET: 'a'.repeat(32),
+  BETTER_AUTH_URL: 'http://localhost:3000',
+  GEMINI_API_KEY: 'test-gemini-key',
+  GEMINI_MODEL_ID: 'gemini-2.5-flash',
+  GEMINI_TEMPERATURE: '0.2',
+  GEMINI_TOP_P: '0.95',
+  GEMINI_TIMEOUT_MS: '20000',
+  LLM_MAX_CONCURRENCY: '15',
+  CLOUDFLARE_AI_GATEWAY_URL: '',
+  CLOUDFLARE_AI_GATEWAY_TOKEN: '',
+  CACHE_DRIVER: 'memory',
+  CACHE_DEFAULT_TTL_SECONDS: '300',
+  CLOUDFLARE_KV_API_BASE_URL: 'https://api.cloudflare.com/client/v4',
+  CLOUDFLARE_KV_TIMEOUT_MS: '3000',
+  RATE_LIMIT_DRIVER: 'memory',
+  RATE_LIMIT_WINDOW_SECONDS: '60',
+  RATE_LIMIT_STANDARD_HEADERS: 'draft-6',
+  TRUST_PROXY_HEADERS: 'false',
+  API_RATE_LIMIT_PER_MIN: '60',
+  AI_RATE_LIMIT_PER_MIN: '10',
+  SECURITY_HSTS_MAX_AGE: '31536000'
+}
+
+const validPublicEnvInput = {
+  NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
+  NEXT_PUBLIC_API_BASE_URL: '/api/v1',
+  NEXT_PUBLIC_API_TIMEOUT_MS: '25000',
+  NEXT_PUBLIC_QUERY_STALE_TIME_MS: '30000',
+  NEXT_PUBLIC_QUERY_RETRY_COUNT: '1',
+  NEXT_PUBLIC_MAX_STUDENT_MESSAGE_LENGTH: '4000'
+}
+
+describe('Zod environment validators', () => {
+  it('parses and coerces valid server environment variables', () => {
+    const parsed = parseServerEnv(validServerEnvInput)
+    expect(parsed.GEMINI_TEMPERATURE).toBe(0.2)
+    expect(parsed.GEMINI_TOP_P).toBe(0.95)
+    expect(parsed.GEMINI_TIMEOUT_MS).toBe(20000)
+    expect(parsed.API_RATE_LIMIT_PER_MIN).toBe(60)
+    expect(parsed.AI_RATE_LIMIT_PER_MIN).toBe(10)
+    expect(parsed.LLM_MAX_CONCURRENCY).toBe(15)
+    expect(parsed.CLOUDFLARE_AI_GATEWAY_URL).toBeUndefined()
+  })
+
+  it('requires Cloudflare KV credentials when CACHE_DRIVER is cloudflare-kv', () => {
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        CACHE_DRIVER: 'cloudflare-kv'
+      })
+    ).toThrow(/CLOUDFLARE_ACCOUNT_ID/)
+
+    const parsedKv = parseServerEnv({
+      ...validServerEnvInput,
+      CACHE_DRIVER: 'cloudflare-kv',
+      CLOUDFLARE_ACCOUNT_ID: 'acc-123',
+      CLOUDFLARE_KV_NAMESPACE_ID: 'ns-456',
+      CLOUDFLARE_API_TOKEN: 'cf-token'
+    })
+    expect(parsedKv.CACHE_DRIVER).toBe('cloudflare-kv')
+  })
+
+  it('accepts optional Cloudflare AI Gateway URL and token', () => {
+    const parsed = parseServerEnv({
+      ...validServerEnvInput,
+      CLOUDFLARE_AI_GATEWAY_URL:
+        'https://gateway.ai.cloudflare.com/v1/acc-123/ceiltutor-gw/google-ai-studio',
+      CLOUDFLARE_AI_GATEWAY_TOKEN: 'gw-token'
+    })
+    expect(parsed.CLOUDFLARE_AI_GATEWAY_URL).toContain('gateway.ai.cloudflare.com')
+    expect(parsed.CLOUDFLARE_AI_GATEWAY_TOKEN).toBe('gw-token')
+  })
+
+  it('rejects weak BETTER_AUTH_SECRET or invalid DATABASE_URL', () => {
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        BETTER_AUTH_SECRET: 'too-short',
+        DATABASE_URL: 'not-a-url'
+      })
+    ).toThrow(/Invalid server environment variables/)
+  })
+
+  it('requires DIRECT_DATABASE_URL for migrations', () => {
+    expect(() => parseMigrationEnv({})).toThrow(/Invalid migration environment variables/)
+    expect(
+      parseMigrationEnv({ DIRECT_DATABASE_URL: validServerEnvInput.DIRECT_DATABASE_URL })
+    ).toEqual({
+      DIRECT_DATABASE_URL: validServerEnvInput.DIRECT_DATABASE_URL
+    })
+  })
+
+  it('parses and coerces valid public environment variables', () => {
+    const parsed = parsePublicEnv(validPublicEnvInput)
+    expect(parsed.NEXT_PUBLIC_API_TIMEOUT_MS).toBe(25000)
+    expect(parsed.NEXT_PUBLIC_QUERY_STALE_TIME_MS).toBe(30000)
+    expect(parsed.NEXT_PUBLIC_QUERY_RETRY_COUNT).toBe(1)
+    expect(parsed.NEXT_PUBLIC_MAX_STUDENT_MESSAGE_LENGTH).toBe(4000)
+  })
+
+  it('rejects invalid public environment variables', () => {
+    expect(() =>
+      parsePublicEnv({
+        ...validPublicEnvInput,
+        NEXT_PUBLIC_APP_URL: 'invalid-url',
+        NEXT_PUBLIC_API_TIMEOUT_MS: '-5'
+      })
+    ).toThrow(/Invalid public environment variables/)
+  })
+
+  it('resolves API basePath from relative path or full URL', () => {
+    expect(resolveApiBasePath('/api/v1')).toBe('/api/v1')
+    expect(resolveApiBasePath('api/v1/')).toBe('/api/v1')
+    expect(resolveApiBasePath('https://ceiltutor.example.com/api/v1/')).toBe('/api/v1')
+  })
+})

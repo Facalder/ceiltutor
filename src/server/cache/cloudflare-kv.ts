@@ -1,0 +1,124 @@
+import 'server-only'
+import type { KVNamespace } from '@cloudflare/workers-types'
+import type { CacheStore } from '@/server/cache/types'
+
+export interface CloudflareKvRestConfig {
+  apiBaseUrl: string
+  accountId: string
+  namespaceId: string
+  apiToken: string
+  timeoutMs: number
+  defaultTtlSeconds: number
+}
+
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
+
+const CLOUDFLARE_KV_MIN_TTL_SECONDS = 60
+
+export class CloudflareKvRestCacheStore implements CacheStore {
+  private readonly config: CloudflareKvRestConfig
+  private readonly fetchFn: FetchLike
+
+  constructor(config: CloudflareKvRestConfig, fetchFn: FetchLike = fetch) {
+    this.config = config
+    this.fetchFn = fetchFn
+  }
+
+  private buildValueUrl(key: string): string {
+    const base = this.config.apiBaseUrl.replace(/\/+$/, '')
+    return `${base}/accounts/${this.config.accountId}/storage/kv/namespaces/${this.config.namespaceId}/values/${encodeURIComponent(key)}`
+  }
+
+  private authHeaders(): Record<string, string> {
+    return {
+      Authorization: `Bearer ${this.config.apiToken}`
+    }
+  }
+
+  async get<T>(key: string): Promise<T | null> {
+    const response = await this.fetchFn(this.buildValueUrl(key), {
+      method: 'GET',
+      headers: this.authHeaders(),
+      signal: AbortSignal.timeout(this.config.timeoutMs)
+    })
+
+    if (response.status === 404) {
+      return null
+    }
+
+    if (!response.ok) {
+      throw new Error(`Cloudflare KV GET failed with status ${response.status}`)
+    }
+
+    const raw = await response.text()
+    if (!raw) {
+      return null
+    }
+
+    return JSON.parse(raw) as T
+  }
+
+  async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
+    const effectiveTtl = Math.max(
+      CLOUDFLARE_KV_MIN_TTL_SECONDS,
+      ttlSeconds ?? this.config.defaultTtlSeconds
+    )
+
+    const response = await this.fetchFn(
+      `${this.buildValueUrl(key)}?expiration_ttl=${effectiveTtl}`,
+      {
+        method: 'PUT',
+        headers: {
+          ...this.authHeaders(),
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(value),
+        signal: AbortSignal.timeout(this.config.timeoutMs)
+      }
+    )
+
+    if (!response.ok) {
+      throw new Error(`Cloudflare KV PUT failed with status ${response.status}`)
+    }
+  }
+
+  async delete(key: string): Promise<void> {
+    const response = await this.fetchFn(this.buildValueUrl(key), {
+      method: 'DELETE',
+      headers: this.authHeaders(),
+      signal: AbortSignal.timeout(this.config.timeoutMs)
+    })
+
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`Cloudflare KV DELETE failed with status ${response.status}`)
+    }
+  }
+}
+
+export class CloudflareKvBindingCacheStore implements CacheStore {
+  private readonly kv: KVNamespace
+  private readonly defaultTtlSeconds: number
+
+  constructor(kv: KVNamespace, defaultTtlSeconds: number) {
+    this.kv = kv
+    this.defaultTtlSeconds = defaultTtlSeconds
+  }
+
+  async get<T>(key: string): Promise<T | null> {
+    return await this.kv.get<T>(key, 'json')
+  }
+
+  async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
+    const effectiveTtl = Math.max(
+      CLOUDFLARE_KV_MIN_TTL_SECONDS,
+      ttlSeconds ?? this.defaultTtlSeconds
+    )
+    await this.kv.put(key, JSON.stringify(value), {
+      expirationTtl: effectiveTtl
+    })
+  }
+
+  async delete(key: string): Promise<void> {
+    await this.kv.delete(key)
+  }
+}
