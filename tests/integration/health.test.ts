@@ -71,23 +71,17 @@ describe('API integration middlewares and healthcheck', () => {
     })
     const body = (await res.json()) as {
       success: boolean
-      data: {
-        status: string
-        service: string
-        environment: string
-        cacheDriver: string
-        rateLimitDriver: string
-      }
+      data: Record<string, unknown>
       meta: { requestId: string }
     }
 
     expect(res.status).toBe(200)
     expect(body.success).toBe(true)
-    expect(body.data.status).toBe('ok')
-    expect(body.data.service).toBe('ceiltutor')
-    expect(body.data.environment).toBe('test')
-    expect(body.data.cacheDriver).toBe('memory')
-    expect(body.data.rateLimitDriver).toBe('memory')
+    expect(body.data).toEqual({ status: 'ok' })
+    expect(body.data.environment).toBeUndefined()
+    expect(body.data.cacheDriver).toBeUndefined()
+    expect(body.data.rateLimitDriver).toBeUndefined()
+    expect(body.data.service).toBeUndefined()
     expect(res.headers.get('X-Request-Id')).toBeTruthy()
     expect(body.meta.requestId).toBe(res.headers.get('X-Request-Id'))
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff')
