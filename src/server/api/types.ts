@@ -1,6 +1,7 @@
 import 'server-only'
 import type { KVNamespace, RateLimit } from '@cloudflare/workers-types'
 import type { Logger } from 'pino'
+import type { UserRole } from '@/shared/constants'
 
 export interface AppBindings {
   API_RATE_LIMITER?: RateLimit
@@ -11,6 +12,8 @@ export interface AppBindings {
 export interface AppVariables {
   requestId: string
   logger: Logger
+  userId?: string
+  userRole?: UserRole
 }
 
 export interface AppEnv {

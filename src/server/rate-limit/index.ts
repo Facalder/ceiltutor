@@ -21,6 +21,11 @@ function resolveClientIdentifier(
   scope: RateLimitScope,
   trustProxyHeaders: boolean
 ): string {
+  const authenticatedUserId = c.get('userId')
+  if (authenticatedUserId) {
+    return `${scope}:user:${authenticatedUserId}`
+  }
+
   if (!trustProxyHeaders) {
     return `${scope}:anonymous`
   }
