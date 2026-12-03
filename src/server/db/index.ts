@@ -6,6 +6,8 @@ import { getLogger } from '@/server/logging/logger'
 import * as schema from './schema'
 
 export type Database = NeonDatabase<typeof schema>
+export type DbTransaction = Parameters<Parameters<Database['transaction']>[0]>[0]
+export type DbExecutor = Database | DbTransaction
 
 interface DbGlobalState {
   pool: Pool | null

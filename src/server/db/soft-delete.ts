@@ -1,7 +1,7 @@
 import 'server-only'
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { ConflictError, NotFoundError } from '@/server/api/errors'
-import type { Database } from './index'
+import type { DbExecutor } from './index'
 import { auditLogs } from './schema/audit-logs'
 import { blindRatings } from './schema/blind-ratings'
 import { configBindings } from './schema/config-bindings'
@@ -25,8 +25,6 @@ import { turnConsensusRatings } from './schema/turn-consensus-ratings'
 import { tutorSessions } from './schema/tutor-sessions'
 import { user } from './schema/user'
 import type { UserRole } from '@/shared/constants'
-
-type DbExecutor = Pick<Database, 'select' | 'insert' | 'update'>
 
 const SOFT_DELETABLE_TABLE_MAP = {
   user,
