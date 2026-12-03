@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
+import { checkBackendPatternRules } from './backend-pattern-rules'
 
 const MAX_LINES_PER_FILE = 300
 const SCAN_DIRS = ['src', 'tests', 'scripts']
@@ -81,6 +82,8 @@ function runChecks(): void {
     if (normalized.startsWith('src/server/') && lines[0]?.trim() !== "import 'server-only'") {
       violations.push(`${filePath}:1: file di src/server/ wajib diawali import 'server-only'`)
     }
+
+    violations.push(...checkBackendPatternRules(normalized, content))
   }
 
   if (violations.length > 0) {
@@ -92,7 +95,7 @@ function runChecks(): void {
   }
 
   console.info(
-    `OK: ${files.length} file lolos pemeriksaan batas 300 LOC, zero comments, dan server-only.`
+    `OK: ${files.length} file lolos pemeriksaan batas 300 LOC, zero comments, server-only, dan backend pattern.`
   )
 }
 
