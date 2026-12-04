@@ -24,6 +24,14 @@ const validServerEnvInput = {
   DB_HEAVY_QUERY_QUEUE_LIMIT: '10',
   BETTER_AUTH_SECRET: 'a'.repeat(32),
   BETTER_AUTH_URL: 'http://localhost:3000',
+  AUTH_SESSION_TTL_SECONDS: '14400',
+  AUTH_PIN_MAX_FAILED_ATTEMPTS: '5',
+  AUTH_PIN_LOCKOUT_SECONDS: '300',
+  AUTH_LAST_SEEN_THROTTLE_SECONDS: '60',
+  AUTH_LOGIN_RATE_LIMIT_PER_MIN: '20',
+  AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES: '2048',
+  AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH: '64',
+  USER_BULK_IMPORT_MAX_ROWS: '100',
   GEMINI_API_KEY: 'test-gemini-key',
   GEMINI_MODEL_ID: 'gemini-2.5-flash',
   GEMINI_TEMPERATURE: '0.2',
@@ -33,6 +41,7 @@ const validServerEnvInput = {
   CLOUDFLARE_AI_GATEWAY_URL: '',
   CLOUDFLARE_AI_GATEWAY_TOKEN: '',
   CACHE_DRIVER: 'memory',
+  CACHE_MIN_TTL_SECONDS: '60',
   CACHE_DEFAULT_TTL_SECONDS: '300',
   CLOUDFLARE_KV_API_BASE_URL: 'https://api.cloudflare.com/client/v4',
   CLOUDFLARE_KV_TIMEOUT_MS: '3000',
@@ -72,6 +81,9 @@ describe('Zod environment validators', () => {
     expect(parsed.DB_SLOW_QUERY_THRESHOLD_MS).toBe(200)
     expect(parsed.DB_HEAVY_QUERY_MAX_CONCURRENCY).toBe(2)
     expect(parsed.DB_HEAVY_QUERY_QUEUE_LIMIT).toBe(10)
+    expect(parsed.AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES).toBe(2048)
+    expect(parsed.AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH).toBe(64)
+    expect(parsed.CACHE_MIN_TTL_SECONDS).toBe(60)
     expect(parsed.CLOUDFLARE_AI_GATEWAY_URL).toBeUndefined()
   })
 
@@ -122,6 +134,14 @@ describe('Zod environment validators', () => {
         DB_MAX_PAGE_LIMIT: '100'
       })
     ).toThrow(/DB_DEFAULT_PAGE_LIMIT/)
+
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        CACHE_MIN_TTL_SECONDS: '60',
+        CACHE_DEFAULT_TTL_SECONDS: '30'
+      })
+    ).toThrow(/CACHE_DEFAULT_TTL_SECONDS/)
 
     expect(() =>
       parseServerEnv({

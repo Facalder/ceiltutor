@@ -4,6 +4,15 @@ import { getEnv } from '@/server/env'
 
 const SENSITIVE_FIELD_NAMES = [
   'password',
+  'pin',
+  'otp',
+  'pinHash',
+  'accessGateCodeHash',
+  'newPin',
+  'currentPin',
+  'tempPin',
+  'initialPin',
+  'initialPassword',
   'token',
   'apiKey',
   'secret',

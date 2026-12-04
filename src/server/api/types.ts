@@ -1,6 +1,7 @@
 import 'server-only'
 import type { KVNamespace, RateLimit } from '@cloudflare/workers-types'
 import type { Logger } from 'pino'
+import type { AuthSessionResponseDto } from '@/shared/auth'
 import type { UserRole } from '@/shared/constants'
 
 export interface AppBindings {
@@ -14,6 +15,9 @@ export interface AppVariables {
   logger: Logger
   userId?: string
   userRole?: UserRole
+  sessionId?: string
+  labSessionId?: string | null
+  authSession?: AuthSessionResponseDto
 }
 
 export interface AppEnv {

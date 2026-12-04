@@ -13,7 +13,7 @@ export interface RateLimitOptions {
   limit?: number
   windowSeconds?: number
   binding?: RateLimit | ((c: Context<AppEnv>) => RateLimit | undefined)
-  keyGenerator?: (c: Context<AppEnv>) => string
+  keyGenerator?: (c: Context<AppEnv>) => string | Promise<string>
 }
 
 function resolveClientIdentifier(

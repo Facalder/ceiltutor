@@ -33,6 +33,14 @@ export const serverEnvSchema = z
     DB_HEAVY_QUERY_QUEUE_LIMIT: z.coerce.number().int().positive(),
     BETTER_AUTH_SECRET: z.string().min(32, 'BETTER_AUTH_SECRET minimal 32 karakter'),
     BETTER_AUTH_URL: z.string().url('BETTER_AUTH_URL harus berupa URL valid'),
+    AUTH_SESSION_TTL_SECONDS: z.coerce.number().int().positive(),
+    AUTH_PIN_MAX_FAILED_ATTEMPTS: z.coerce.number().int().positive(),
+    AUTH_PIN_LOCKOUT_SECONDS: z.coerce.number().int().positive(),
+    AUTH_LAST_SEEN_THROTTLE_SECONDS: z.coerce.number().int().nonnegative(),
+    AUTH_LOGIN_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive(),
+    AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES: z.coerce.number().int().positive(),
+    AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH: z.coerce.number().int().positive(),
+    USER_BULK_IMPORT_MAX_ROWS: z.coerce.number().int().positive(),
     GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY wajib diisi'),
     GEMINI_MODEL_ID: z.string().min(1, 'GEMINI_MODEL_ID wajib diisi'),
     GEMINI_TEMPERATURE: z.coerce.number().min(0).max(2),
@@ -42,7 +50,8 @@ export const serverEnvSchema = z
     CLOUDFLARE_AI_GATEWAY_URL: optionalUrlEnv,
     CLOUDFLARE_AI_GATEWAY_TOKEN: optionalStringEnv,
     CACHE_DRIVER: z.enum(['cloudflare-kv', 'memory']),
-    CACHE_DEFAULT_TTL_SECONDS: z.coerce.number().int().min(60),
+    CACHE_MIN_TTL_SECONDS: z.coerce.number().int().positive(),
+    CACHE_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive(),
     CLOUDFLARE_KV_API_BASE_URL: z.string().url('CLOUDFLARE_KV_API_BASE_URL harus berupa URL valid'),
     CLOUDFLARE_KV_TIMEOUT_MS: z.coerce.number().int().positive(),
     CLOUDFLARE_ACCOUNT_ID: optionalStringEnv,
@@ -70,6 +79,14 @@ export const serverEnvSchema = z
         code: 'custom',
         path: ['DB_HEAVY_QUERY_MAX_CONCURRENCY'],
         message: 'DB_HEAVY_QUERY_MAX_CONCURRENCY harus lebih kecil dari DB_POOL_MAX'
+      })
+    }
+
+    if (data.CACHE_DEFAULT_TTL_SECONDS < data.CACHE_MIN_TTL_SECONDS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CACHE_DEFAULT_TTL_SECONDS'],
+        message: 'CACHE_DEFAULT_TTL_SECONDS tidak boleh lebih kecil dari CACHE_MIN_TTL_SECONDS'
       })
     }
 

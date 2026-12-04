@@ -18,7 +18,11 @@ export function createCacheStore(
   fetchFn?: FetchLike
 ): CacheStore {
   if (binding) {
-    return new CloudflareKvBindingCacheStore(binding, env.CACHE_DEFAULT_TTL_SECONDS)
+    return new CloudflareKvBindingCacheStore(
+      binding,
+      env.CACHE_DEFAULT_TTL_SECONDS,
+      env.CACHE_MIN_TTL_SECONDS
+    )
   }
 
   if (env.CACHE_DRIVER === 'cloudflare-kv') {
@@ -29,6 +33,7 @@ export function createCacheStore(
         namespaceId: env.CLOUDFLARE_KV_NAMESPACE_ID ?? '',
         apiToken: env.CLOUDFLARE_API_TOKEN ?? '',
         timeoutMs: env.CLOUDFLARE_KV_TIMEOUT_MS,
+        minTtlSeconds: env.CACHE_MIN_TTL_SECONDS,
         defaultTtlSeconds: env.CACHE_DEFAULT_TTL_SECONDS
       },
       fetchFn
