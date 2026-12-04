@@ -38,6 +38,7 @@ export const serverEnvSchema = z
     AUTH_PIN_LOCKOUT_SECONDS: z.coerce.number().int().positive(),
     AUTH_LAST_SEEN_THROTTLE_SECONDS: z.coerce.number().int().nonnegative(),
     AUTH_LOGIN_RATE_LIMIT_PER_MIN: z.coerce.number().int().positive(),
+    USER_BULK_IMPORT_MAX_ROWS: z.coerce.number().int().positive(),
     GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY wajib diisi'),
     GEMINI_MODEL_ID: z.string().min(1, 'GEMINI_MODEL_ID wajib diisi'),
     GEMINI_TEMPERATURE: z.coerce.number().min(0).max(2),

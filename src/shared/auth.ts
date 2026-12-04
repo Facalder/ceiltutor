@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import type { UserRole } from '@/shared/constants'
 
-const nimSchema = z
+export const nimSchema = z
   .string()
   .trim()
   .min(5, 'NIM minimal 5 karakter')
@@ -23,10 +23,15 @@ const labOtpSchema = z
   .min(4, 'OTP sesi lab minimal 4 karakter')
   .max(32, 'OTP sesi lab maksimal 32 karakter')
 
-const pinSchema = z
+export const pinSchema = z
   .string()
   .trim()
   .regex(/^\d{6}$/, 'PIN pribadi harus terdiri dari 6 digit angka')
+
+export const staffPasswordSchema = z
+  .string()
+  .min(8, 'Password minimal 8 karakter')
+  .max(128, 'Password maksimal 128 karakter')
 
 const deviceMetadataFields = {
   deviceFingerprint: z.string().trim().min(8).max(128).optional(),
@@ -57,7 +62,7 @@ export const studentActivatePinSchema = z
 
 export const staffLoginSchema = z.object({
   email: z.string().trim().email('Format email tidak valid').max(255),
-  password: z.string().min(8, 'Password minimal 8 karakter').max(128),
+  password: staffPasswordSchema,
   ...deviceMetadataFields
 })
 
