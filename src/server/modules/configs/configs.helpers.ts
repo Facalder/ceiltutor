@@ -1,12 +1,12 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
-import { ValidationError } from '@/server/api/errors'
+import { NotFoundError, ValidationError } from '@/server/api/errors'
 import { getCachedJson, setCachedJson } from '@/server/cache'
 import { type DbTransaction, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
 import type { ConfigScopeType, ExperimentGroup } from '@/shared/constants'
-import { configsBindingsRepository } from './configs.bindings.repository'
+import { type BindingReferenceKind, configsBindingsRepository } from './configs.bindings.repository'
 import { configsPolicyRepository } from './configs.policy.repository'
 import type { ConfigActorContext } from './configs.types'
 
@@ -47,6 +47,74 @@ export function assertValidBindingScopePair(
   }
   if (scopeType !== 'global' && scopeTargetId === null) {
     throw new ValidationError('scopeTargetId wajib diisi ketika scopeType bukan global')
+  }
+}
+
+const REFERENCE_ERROR_MESSAGES: Record<BindingReferenceKind, string> = {
+  prompt: 'Konfigurasi prompt yang direferensikan tidak ditemukan',
+  llm: 'Konfigurasi LLM yang direferensikan tidak ditemukan',
+  tam: 'Instrumen TAM yang direferensikan tidak ditemukan',
+  consent: 'Protokol informed consent yang direferensikan tidak ditemukan',
+  labSession: 'Sesi lab target binding tidak ditemukan',
+  tutorSession: 'Sesi tutor target binding tidak ditemukan'
+}
+
+export async function validateBindingCrossReferences(
+  deps: ConfigsServiceDeps,
+  input: {
+    scopeType: ConfigScopeType
+    scopeTargetId: string | null
+    policyConfigId?: string | null
+    promptConfigId?: string | null
+    llmConfigId?: string | null
+    tamInstrumentId?: string | null
+    consentProtocolId?: string | null
+  },
+  requestId: string | null
+): Promise<void> {
+  if (input.policyConfigId) {
+    const foundPolicy = await deps.policyRepository.findPolicyConfigById(
+      input.policyConfigId,
+      false,
+      undefined,
+      requestId ?? undefined
+    )
+    if (!foundPolicy) {
+      throw new NotFoundError('Konfigurasi policy yang direferensikan tidak ditemukan')
+    }
+  }
+
+  const checks: Array<{ kind: BindingReferenceKind; id: string }> = []
+  if (input.promptConfigId) checks.push({ kind: 'prompt', id: input.promptConfigId })
+  if (input.llmConfigId) checks.push({ kind: 'llm', id: input.llmConfigId })
+  if (input.tamInstrumentId) checks.push({ kind: 'tam', id: input.tamInstrumentId })
+  if (input.consentProtocolId) checks.push({ kind: 'consent', id: input.consentProtocolId })
+
+  if (input.scopeTargetId && input.scopeType === 'cohort') {
+    checks.push({ kind: 'labSession', id: input.scopeTargetId })
+  } else if (input.scopeTargetId && input.scopeType === 'session') {
+    checks.push({ kind: 'tutorSession', id: input.scopeTargetId })
+  }
+
+  if (checks.length === 0) {
+    return
+  }
+
+  const results = await Promise.all(
+    checks.map((item) =>
+      deps.bindingsRepository.existsActiveReference(
+        item.kind,
+        item.id,
+        undefined,
+        requestId ?? undefined
+      )
+    )
+  )
+
+  for (let i = 0; i < checks.length; i += 1) {
+    if (!results[i]) {
+      throw new NotFoundError(REFERENCE_ERROR_MESSAGES[checks[i]!.kind])
+    }
   }
 }
 

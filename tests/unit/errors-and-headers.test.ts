@@ -47,6 +47,10 @@ describe('server and client error normalization', () => {
     const pgCauseConflict = toAppError({ cause: { code: '23505' } })
     expect(pgCauseConflict).toBeInstanceOf(ConflictError)
     expect(pgCauseConflict.status).toBe(409)
+
+    const pgFkConflict = toAppError({ cause: { code: '23503' } })
+    expect(pgFkConflict).toBeInstanceOf(ConflictError)
+    expect(pgFkConflict.status).toBe(409)
   })
 
   it('normalizes Axios timeout, 429, and backend envelope errors into ApiClientError', () => {

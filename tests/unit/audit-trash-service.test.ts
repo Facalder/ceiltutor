@@ -4,6 +4,7 @@ vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/api/errors'
 import type { DbTransaction } from '@/server/db'
+import { toRedactedJsonSnapshot } from '@/server/db/redaction'
 import type { auditLogsRepository } from '@/server/modules/audit-logs/audit-logs.repository'
 import { createAuditLogsService } from '@/server/modules/audit-logs/audit-logs.service'
 import type { trashRepository } from '@/server/modules/trash/trash.repository'
@@ -165,17 +166,22 @@ describe('audit-logs and trash services', () => {
       restoredAt,
       restoredCascadeCount: 2
     }))
+    const purgeArchiveById = vi.fn(async () => true)
+    const purgeExpiredArchives = vi.fn(async () => 3)
 
     const fakeTrashRepo: typeof trashRepository = {
       listArchivesCursor: vi.fn(async () => [deletedArchive]),
       findArchiveById,
-      restoreRecord
+      restoreRecord,
+      purgeArchiveById,
+      purgeExpiredArchives
     }
 
     const service = createTrashService({
       repository: fakeTrashRepo,
       runInTransaction: (fn) => fn({} as DbTransaction),
       clampLimit: () => 20,
+      getMaxBatchLimit: () => 100,
       now: () => restoredAt
     })
 
@@ -242,5 +248,38 @@ describe('audit-logs and trash services', () => {
         {}
       )
     ).rejects.toThrow(ConflictError)
+
+    const purged = await service.purgeTrashArchive(
+      { actorId: ADMIN_ID, actorRole: 'admin', requestId: 'req-p1' },
+      ARCHIVE_ID,
+      { reason: 'Arsip kedaluwarsa' }
+    )
+    expect(purged.archiveId).toBe(ARCHIVE_ID)
+    expect(purgeArchiveById).toHaveBeenCalledTimes(1)
+
+    await expect(
+      service.purgeTrashArchive(
+        { actorId: ADMIN_ID, actorRole: 'admin', requestId: null },
+        RECORD_ID,
+        {}
+      )
+    ).rejects.toThrow(ConflictError)
+
+    const batchPurge = await service.purgeExpiredTrashArchives(
+      { actorId: ADMIN_ID, actorRole: 'admin', requestId: 'req-p2' },
+      {}
+    )
+    expect(batchPurge.purgedCount).toBe(3)
+
+    const redactedWriteSnapshot = toRedactedJsonSnapshot({
+      email: 'a@b.c',
+      password: 'plain',
+      nested: { bearerToken: 'xyz', createdAt: deletedAt }
+    })
+    expect(redactedWriteSnapshot.password).toBe('[REDACTED]')
+    expect((redactedWriteSnapshot.nested as Record<string, unknown>).bearerToken).toBe('[REDACTED]')
+    expect((redactedWriteSnapshot.nested as Record<string, unknown>).createdAt).toBe(
+      deletedAt.toISOString()
+    )
   })
 })

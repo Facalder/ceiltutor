@@ -5,6 +5,8 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
+import { createHealthController } from '@/server/modules/health/health.controller'
+import { createHealthService } from '@/server/modules/health/health.service'
 
 function stubTestEnv() {
   vi.stubEnv('NODE_ENV', 'test')
@@ -141,5 +143,33 @@ describe('API integration middlewares and healthcheck', () => {
     expect(body3.success).toBe(false)
     expect(body3.error.code).toBe('RATE_LIMITED')
     expect(res3.headers.get('Retry-After')).toBeTruthy()
+  })
+
+  it('reports readiness 200 when database and cache succeed, and 503 when degraded', async () => {
+    const okApp = createApiApp({
+      enableRateLimit: false,
+      healthRouteController: createHealthController({
+        service: createHealthService({
+          pingDatabase: async () => {},
+          probeCache: async () => {}
+        })
+      })
+    })
+    const okRes = await okApp.request('/api/v1/health/ready')
+    expect(okRes.status).toBe(200)
+
+    const degradedApp = createApiApp({
+      enableRateLimit: false,
+      healthRouteController: createHealthController({
+        service: createHealthService({
+          pingDatabase: async () => {
+            throw new Error('db unreachable')
+          },
+          probeCache: async () => {}
+        })
+      })
+    })
+    const degradedRes = await degradedApp.request('/api/v1/health/ready')
+    expect(degradedRes.status).toBe(503)
   })
 })

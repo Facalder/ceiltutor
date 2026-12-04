@@ -194,7 +194,7 @@ describe('database runtime helpers', () => {
     expect(deleted.archiveId).toBe('arch-1')
     const archiveInsert = insertedPayloads[0] as { snapshot: Record<string, unknown> }
     expect(archiveInsert.snapshot.code).toBe('LS-01')
-    expect(archiveInsert.snapshot.password).toBeUndefined()
+    expect(archiveInsert.snapshot.password).toBe('[REDACTED]')
 
     const restored = await restoreSoftDeletedRecord(fakeExecutor as never, {
       entityType: 'problems',

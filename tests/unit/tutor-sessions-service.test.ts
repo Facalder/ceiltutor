@@ -45,6 +45,13 @@ function createFakeTutorSessionsEnv(condition: 'treatment' | 'control' = 'treatm
   const sessions = new Map<string, TutorSessionRowRecord>()
   const events: string[] = []
   let consentAccepted = true
+  let labGate = {
+    id: '66666666-6666-4666-8666-666666666666',
+    meetingNumber: 1,
+    isActive: true,
+    startsAt: null as Date | null,
+    endsAt: null as Date | null
+  }
 
   const policyConfig = {
     id: POLICY_ID,
@@ -82,6 +89,7 @@ function createFakeTutorSessionsEnv(condition: 'treatment' | 'control' = 'treatm
         Array.from(sessions.values()).find((s) => s.userId === uid && s.problemId === pid) ?? null
     ),
     findActiveProblemForSession: vi.fn(async (id: string) => (id === PROBLEM_ID ? problem : null)),
+    findLabSessionGateById: vi.fn(async (id: string) => (id === labGate.id ? labGate : null)),
     listSessionTurns: vi.fn(async () => [
       {
         id: '88888888-8888-4888-8888-888888888888',
@@ -145,6 +153,9 @@ function createFakeTutorSessionsEnv(condition: 'treatment' | 'control' = 'treatm
     events,
     setConsentAccepted: (v: boolean) => {
       consentAccepted = v
+    },
+    setLabGate: (patch: Partial<typeof labGate>) => {
+      labGate = { ...labGate, ...patch }
     }
   }
 }
@@ -195,5 +206,16 @@ describe('tutor-sessions service', () => {
       env.service.createOrResumeSession(student, { problemId: PROBLEM_ID })
     ).rejects.toThrow(ConflictError)
     expect(env.events).toEqual(['problem_opened', 'session_completed'])
+
+    const gateEnv = createFakeTutorSessionsEnv('treatment')
+    gateEnv.setLabGate({ meetingNumber: 2 })
+    await expect(
+      gateEnv.service.createOrResumeSession(student, { problemId: PROBLEM_ID })
+    ).rejects.toThrow(ForbiddenError)
+
+    gateEnv.setLabGate({ meetingNumber: 1, isActive: false })
+    await expect(
+      gateEnv.service.createOrResumeSession(student, { problemId: PROBLEM_ID })
+    ).rejects.toThrow(ForbiddenError)
   })
 })

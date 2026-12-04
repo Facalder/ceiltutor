@@ -23,7 +23,8 @@ import {
   type ConfigsServiceDeps,
   getDefaultConfigsServiceDeps,
   getResolutionCacheVersion,
-  recordConfigAudit
+  recordConfigAudit,
+  validateBindingCrossReferences
 } from './configs.helpers'
 import { toConfigBindingDto, toPolicyConfigDto } from './configs.mapper'
 import type { ConfigActorContext, ConfigBindingRowRecord } from './configs.types'
@@ -43,25 +44,6 @@ async function requireConfigBinding(
     throw new NotFoundError('Config binding tidak ditemukan')
   }
   return found
-}
-
-async function ensureReferencedPolicyExists(
-  deps: ConfigsServiceDeps,
-  policyConfigId: string | null,
-  requestId: string | null
-): Promise<void> {
-  if (!policyConfigId) {
-    return
-  }
-  const found = await deps.policyRepository.findPolicyConfigById(
-    policyConfigId,
-    false,
-    undefined,
-    requestId ?? undefined
-  )
-  if (!found) {
-    throw new NotFoundError('Konfigurasi policy yang direferensikan tidak ditemukan')
-  }
 }
 
 export function createConfigsBindingsService(customDeps?: Partial<ConfigsServiceDeps>) {
@@ -107,7 +89,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
     ): Promise<ConfigBindingDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
       assertValidBindingScopePair(input.scopeType, input.scopeTargetId)
-      await ensureReferencedPolicyExists(deps, input.policyConfigId, actor.requestId)
+      await validateBindingCrossReferences(deps, input, actor.requestId)
 
       const created = await deps.runInTransaction(async (tx) => {
         const inserted = await deps.bindingsRepository.insertConfigBinding(
@@ -150,9 +132,19 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
         input.scopeTargetId !== undefined ? input.scopeTargetId : existing.scopeTargetId
       assertValidBindingScopePair(nextScopeType, nextScopeTargetId)
 
-      if (input.policyConfigId !== undefined) {
-        await ensureReferencedPolicyExists(deps, input.policyConfigId, actor.requestId)
-      }
+      await validateBindingCrossReferences(
+        deps,
+        {
+          scopeType: nextScopeType,
+          scopeTargetId: nextScopeTargetId,
+          policyConfigId: input.policyConfigId,
+          promptConfigId: input.promptConfigId,
+          llmConfigId: input.llmConfigId,
+          tamInstrumentId: input.tamInstrumentId,
+          consentProtocolId: input.consentProtocolId
+        },
+        actor.requestId
+      )
 
       const updated = await deps.runInTransaction(async (tx) => {
         const saved = await deps.bindingsRepository.updateConfigBinding(

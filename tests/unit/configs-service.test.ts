@@ -125,7 +125,8 @@ function createFakeConfigEnv() {
       if (!existing || existing.deletedAt !== null) throw new NotFoundError()
       bindings.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: nextId('8'), deletedAt: now }
-    })
+    }),
+    existsActiveReference: vi.fn(async () => true)
   }
 
   let versionCounter = 1

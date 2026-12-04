@@ -9,6 +9,8 @@ import type { RbacPermissionCode } from '@/server/auth/permissions'
 import { requireAuth, requirePermission } from '@/server/auth/session-guard'
 import {
   listTrashArchivesQuerySchema,
+  purgeExpiredTrashSchema,
+  purgeTrashArchiveSchema,
   restoreTrashArchiveSchema,
   trashArchiveIdParamSchema
 } from '@/shared/trash'
@@ -64,6 +66,16 @@ export function createTrashController(options?: CreateTrashControllerOptions) {
       }
     )
     .post(
+      '/purge-expired',
+      authGuard,
+      permGuard('trash:restore'),
+      zValidator('json', purgeExpiredTrashSchema, zodValidationHook),
+      async (c) => {
+        const result = await service.purgeExpiredTrashArchives(extractActor(c), c.req.valid('json'))
+        return jsonOk(c, result)
+      }
+    )
+    .post(
       '/:archiveId/restore',
       authGuard,
       permGuard('trash:restore'),
@@ -71,6 +83,21 @@ export function createTrashController(options?: CreateTrashControllerOptions) {
       zValidator('json', restoreTrashArchiveSchema, zodValidationHook),
       async (c) => {
         const result = await service.restoreTrashArchive(
+          extractActor(c),
+          c.req.valid('param').archiveId,
+          c.req.valid('json')
+        )
+        return jsonOk(c, result)
+      }
+    )
+    .post(
+      '/:archiveId/purge',
+      authGuard,
+      permGuard('trash:restore'),
+      zValidator('param', trashArchiveIdParamSchema, zodValidationHook),
+      zValidator('json', purgeTrashArchiveSchema, zodValidationHook),
+      async (c) => {
+        const result = await service.purgeTrashArchive(
           extractActor(c),
           c.req.valid('param').archiveId,
           c.req.valid('json')
