@@ -24,6 +24,11 @@ function stubLoggerEnv(overrides?: Record<string, string>) {
     DB_HEAVY_QUERY_QUEUE_LIMIT: '10',
     BETTER_AUTH_SECRET: 'a'.repeat(32),
     BETTER_AUTH_URL: 'http://localhost:3000',
+    AUTH_SESSION_TTL_SECONDS: '14400',
+    AUTH_PIN_MAX_FAILED_ATTEMPTS: '5',
+    AUTH_PIN_LOCKOUT_SECONDS: '300',
+    AUTH_LAST_SEEN_THROTTLE_SECONDS: '60',
+    AUTH_LOGIN_RATE_LIMIT_PER_MIN: '20',
     GEMINI_API_KEY: 'test-key',
     GEMINI_MODEL_ID: 'gemini-2.5-flash',
     GEMINI_TEMPERATURE: '0.2',
@@ -67,6 +72,12 @@ describe('structured pino logger redaction', () => {
     logger.info(
       {
         token: 'root-token',
+        pin: '123456',
+        otp: '654321',
+        pinHash: 'hash-pin',
+        accessGateCodeHash: 'hash-otp',
+        newPin: '111222',
+        currentPin: '333444',
         customSecret: 'extra-root-secret',
         nested: {
           GEMINI_API_KEY: 'gemini-secret',
@@ -94,6 +105,12 @@ describe('structured pino logger redaction', () => {
     expect(chunks).toHaveLength(1)
     const logged = JSON.parse(chunks[0] ?? '{}') as Record<string, unknown>
     expect(logged.token).toBe('[MASKED]')
+    expect(logged.pin).toBe('[MASKED]')
+    expect(logged.otp).toBe('[MASKED]')
+    expect(logged.pinHash).toBe('[MASKED]')
+    expect(logged.accessGateCodeHash).toBe('[MASKED]')
+    expect(logged.newPin).toBe('[MASKED]')
+    expect(logged.currentPin).toBe('[MASKED]')
     expect(logged.customSecret).toBe('[MASKED]')
     expect(logged.safeField).toBe('visible-value')
 
