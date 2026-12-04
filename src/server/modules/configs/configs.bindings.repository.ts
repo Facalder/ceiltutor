@@ -3,7 +3,15 @@ import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import type { ConfigBindingCandidate } from '@/server/db/config-resolver'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { configBindings } from '@/server/db/schema'
+import {
+  configBindings,
+  consentProtocols,
+  labSessions,
+  llmConfigs,
+  promptConfigs,
+  tamInstruments,
+  tutorSessions
+} from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
 import type { ConfigScopeType, ExperimentGroup, UserRole } from '@/shared/constants'
 import type {
@@ -30,6 +38,23 @@ const BINDING_SELECT_FIELDS = {
   createdAt: configBindings.createdAt,
   updatedAt: configBindings.updatedAt
 }
+
+export type BindingReferenceKind =
+  | 'prompt'
+  | 'llm'
+  | 'tam'
+  | 'consent'
+  | 'labSession'
+  | 'tutorSession'
+
+const REFERENCE_TABLE_MAP = {
+  prompt: promptConfigs,
+  llm: llmConfigs,
+  tam: tamInstruments,
+  consent: consentProtocols,
+  labSession: labSessions,
+  tutorSession: tutorSessions
+} as const
 
 export interface ListConfigBindingsFilter {
   page: number
@@ -197,5 +222,25 @@ export const configsBindingsRepository = {
       reason: params.reason,
       requestId: params.requestId
     })
+  },
+
+  async existsActiveReference(
+    kind: BindingReferenceKind,
+    id: string,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<boolean> {
+    const targetTable = REFERENCE_TABLE_MAP[kind]
+    const rows = await measureDbQuery(
+      `configs.existsActiveReference.${kind}`,
+      () =>
+        executor
+          .select({ id: targetTable.id })
+          .from(targetTable)
+          .where(and(eq(targetTable.id, id), isNull(targetTable.deletedAt)))
+          .limit(1),
+      { requestId }
+    )
+    return rows.length > 0
   }
 }

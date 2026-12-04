@@ -1,6 +1,5 @@
 import 'server-only'
 import { Hono, type MiddlewareHandler } from 'hono'
-import { healthRoutes } from '@/server/api/health'
 import { csrfProtectionMiddleware } from '@/server/api/middleware/csrf'
 import { globalErrorHandler, notFoundHandler } from '@/server/api/middleware/error-handler'
 import { rateLimitMiddleware } from '@/server/api/middleware/rate-limit'
@@ -15,6 +14,7 @@ import { chatController } from '@/server/modules/chat/chat.controller'
 import { configsController } from '@/server/modules/configs/configs.controller'
 import { consentController } from '@/server/modules/consent/consent.controller'
 import { exportsController } from '@/server/modules/exports/exports.controller'
+import { healthController } from '@/server/modules/health/health.controller'
 import { labSessionsController } from '@/server/modules/lab-sessions/lab-sessions.controller'
 import { llmConfigsController } from '@/server/modules/llm-configs/llm-configs.controller'
 import { problemsController } from '@/server/modules/problems/problems.controller'
@@ -31,6 +31,9 @@ export interface CreateApiAppOptions {
   enableRateLimit?: boolean
   rateLimitMax?: number
   enableSessionResolution?: boolean
+  healthRouteController?: ReturnType<
+    typeof import('@/server/modules/health/health.controller').createHealthController
+  >
   authRouteController?: ReturnType<
     typeof import('@/server/modules/auth/auth.controller').createAuthController
   >
@@ -125,7 +128,7 @@ export function createApiApp(options?: CreateApiAppOptions) {
   app.onError(globalErrorHandler)
 
   return app
-    .route('/health', healthRoutes)
+    .route('/health', options?.healthRouteController ?? healthController)
     .route('/auth', options?.authRouteController ?? authController)
     .route('/users', options?.usersRouteController ?? usersController)
     .route('/configs', options?.configsRouteController ?? configsController)

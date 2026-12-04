@@ -12,6 +12,7 @@ import type {
   StudentTutorSessionSummaryDto
 } from '@/shared/tutor-sessions'
 import {
+  assertLabSessionAllowsProblem,
   getDefaultTutorSessionsServiceDeps,
   type TutorSessionsServiceDeps
 } from './tutor-sessions.helpers'
@@ -126,6 +127,8 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
       if (!problem) {
         throw new NotFoundError('Paket soal tidak ditemukan atau tidak aktif')
       }
+
+      await assertLabSessionAllowsProblem(deps, actor, problem.meetingNumber)
 
       const existing = await deps.repository.findOwnedSessionByProblem(
         actor.actorId,

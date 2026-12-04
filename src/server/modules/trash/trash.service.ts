@@ -8,40 +8,21 @@ import {
   type CursorPageResult,
   decodeTimestampIdCursor
 } from '@/server/db/pagination'
+import { toRedactedJsonSnapshot } from '@/server/db/redaction'
+import { getEnv } from '@/server/env'
 import type {
   ListTrashArchivesQuery,
+  PurgeExpiredTrashInput,
+  PurgeTrashArchiveInput,
   RestoreTrashArchiveInput,
   TrashArchiveDetailDto,
   TrashArchiveItemDto,
+  TrashPurgeExpiredResultDto,
+  TrashPurgeResultDto,
   TrashRestoreResultDto
 } from '@/shared/trash'
 import { trashRepository } from './trash.repository'
 import type { TrashActorContext, TrashArchiveRow } from './trash.types'
-
-const MAX_REDACTION_DEPTH = 8
-const SENSITIVE_KEY_PATTERN =
-  /(pass|pin|secret|token|otp|hash|api_?key|private_?key|auth|cookie|session|jwt|bearer|salt|credential)/i
-
-function redactValue(value: unknown, seen = new WeakSet<object>(), depth = 0): unknown {
-  if (value === null || typeof value !== 'object') {
-    return value
-  }
-  if (depth >= MAX_REDACTION_DEPTH) {
-    return '[REDACTED_MAX_DEPTH]'
-  }
-  if (seen.has(value)) {
-    return '[REDACTED_CIRCULAR]'
-  }
-  seen.add(value)
-  if (Array.isArray(value)) {
-    return value.map((item) => redactValue(item, seen, depth + 1))
-  }
-  const output: Record<string, unknown> = {}
-  for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
-    output[key] = SENSITIVE_KEY_PATTERN.test(key) ? '[REDACTED]' : redactValue(val, seen, depth + 1)
-  }
-  return output
-}
 
 function toTrashItemDto(row: TrashArchiveRow): TrashArchiveItemDto {
   return {
@@ -63,7 +44,7 @@ function toTrashItemDto(row: TrashArchiveRow): TrashArchiveItemDto {
 function toTrashDetailDto(row: TrashArchiveRow): TrashArchiveDetailDto {
   return {
     ...toTrashItemDto(row),
-    snapshot: redactValue(row.snapshot) as Record<string, unknown>,
+    snapshot: toRedactedJsonSnapshot(row.snapshot),
     cascadeManifest: row.cascadeManifest
   }
 }
@@ -72,6 +53,7 @@ export interface TrashServiceDeps {
   repository: typeof trashRepository
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   clampLimit: (requestedLimit?: number) => number
+  getMaxBatchLimit: () => number
   now: () => Date
 }
 
@@ -80,6 +62,7 @@ function getDefaultDeps(): TrashServiceDeps {
     repository: trashRepository,
     runInTransaction: (fn) => getDb().transaction(fn),
     clampLimit: clampPageLimit,
+    getMaxBatchLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
     now: () => new Date()
   }
 }
@@ -187,6 +170,75 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
           )
         }
         throw error
+      }
+    },
+
+    async purgeTrashArchive(
+      actor: TrashActorContext,
+      archiveId: string,
+      input: PurgeTrashArchiveInput
+    ): Promise<TrashPurgeResultDto> {
+      assertRolePermission(actor.actorRole, 'trash:restore')
+      const purgedAt = deps.now()
+      return await deps.runInTransaction(async (tx) => {
+        const archive = await deps.repository.findArchiveById(
+          archiveId,
+          tx,
+          actor.requestId ?? undefined
+        )
+        if (!archive) {
+          throw new NotFoundError('Arsip soft-delete tidak ditemukan')
+        }
+        if (archive.status !== 'deleted') {
+          throw new ConflictError('Hanya arsip berstatus deleted yang dapat dibersihkan permanen')
+        }
+        const ok = await deps.repository.purgeArchiveById(
+          {
+            archiveId: archive.id,
+            entityType: archive.entityType,
+            recordId: archive.recordId,
+            actorId: actor.actorId,
+            actorRole: actor.actorRole,
+            reason: input.reason,
+            requestId: actor.requestId ?? undefined
+          },
+          tx
+        )
+        if (!ok) {
+          throw new ConflictError('Arsip soft-delete sudah dipulihkan atau dibersihkan sebelumnya')
+        }
+        return {
+          archiveId: archive.id,
+          entityType: archive.entityType,
+          recordId: archive.recordId,
+          purgedAt: purgedAt.toISOString()
+        }
+      })
+    },
+
+    async purgeExpiredTrashArchives(
+      actor: TrashActorContext,
+      input: PurgeExpiredTrashInput
+    ): Promise<TrashPurgeExpiredResultDto> {
+      assertRolePermission(actor.actorRole, 'trash:restore')
+      const now = deps.now()
+      const purgedCount = await deps.runInTransaction(
+        async (tx) =>
+          await deps.repository.purgeExpiredArchives(
+            {
+              now,
+              limit: deps.getMaxBatchLimit(),
+              actorId: actor.actorId,
+              actorRole: actor.actorRole,
+              reason: input.reason,
+              requestId: actor.requestId ?? undefined
+            },
+            tx
+          )
+      )
+      return {
+        purgedCount,
+        purgedAt: now.toISOString()
       }
     }
   }

@@ -124,6 +124,16 @@ function buildAuditTrashApp() {
       recordId: RECORD_ID,
       restoredAt: '2026-12-05T02:00:00.000Z',
       restoredCascadeCount: 0
+    }),
+    purgeTrashArchive: async () => ({
+      archiveId: ARCHIVE_ID,
+      entityType: 'problems',
+      recordId: RECORD_ID,
+      purgedAt: '2026-12-05T02:10:00.000Z'
+    }),
+    purgeExpiredTrashArchives: async () => ({
+      purgedCount: 2,
+      purgedAt: '2026-12-05T02:10:00.000Z'
     })
   }
 
@@ -199,5 +209,29 @@ describe('audit-logs and trash API routes', () => {
       body: JSON.stringify({ reason: 'Pulihkan kembali' })
     })
     expect(restoreOk.status).toBe(200)
+
+    const purgeOk = await app.request(`/api/v1/trash/${ARCHIVE_ID}/purge`, {
+      method: 'POST',
+      headers: {
+        'x-test-role': 'admin',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ reason: 'Hapus permanen' })
+    })
+    expect(purgeOk.status).toBe(200)
+
+    const purgeExpiredOk = await app.request('/api/v1/trash/purge-expired', {
+      method: 'POST',
+      headers: {
+        'x-test-role': 'admin',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({})
+    })
+    expect(purgeExpiredOk.status).toBe(200)
   })
 })

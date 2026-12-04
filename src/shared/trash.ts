@@ -26,8 +26,18 @@ export const restoreTrashArchiveSchema = z.object({
   reason: optionalReasonSchema
 })
 
+export const purgeTrashArchiveSchema = z.object({
+  reason: optionalReasonSchema
+})
+
+export const purgeExpiredTrashSchema = z.object({
+  reason: optionalReasonSchema
+})
+
 export type ListTrashArchivesQuery = z.infer<typeof listTrashArchivesQuerySchema>
 export type RestoreTrashArchiveInput = z.infer<typeof restoreTrashArchiveSchema>
+export type PurgeTrashArchiveInput = z.infer<typeof purgeTrashArchiveSchema>
+export type PurgeExpiredTrashInput = z.infer<typeof purgeExpiredTrashSchema>
 
 export interface TrashCascadeItemDto {
   entityType: SoftDeletableEntity
@@ -60,4 +70,16 @@ export interface TrashRestoreResultDto {
   recordId: string
   restoredAt: string
   restoredCascadeCount: number
+}
+
+export interface TrashPurgeResultDto {
+  archiveId: string
+  entityType: SoftDeletableEntity
+  recordId: string
+  purgedAt: string
+}
+
+export interface TrashPurgeExpiredResultDto {
+  purgedCount: number
+  purgedAt: string
 }

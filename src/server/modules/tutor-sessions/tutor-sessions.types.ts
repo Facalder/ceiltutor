@@ -30,6 +30,14 @@ export interface TutorSessionProblemRecord {
   testCases: ProblemTestCaseDto[]
 }
 
+export interface TutorSessionLabGateRecord {
+  id: string
+  meetingNumber: number
+  isActive: boolean
+  startsAt: Date | null
+  endsAt: Date | null
+}
+
 export interface TutorSessionRowRecord {
   id: string
   userId: string

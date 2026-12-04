@@ -1,5 +1,5 @@
 import 'server-only'
-import { NotFoundError } from '@/server/api/errors'
+import { NotFoundError, ForbiddenError } from '@/server/api/errors'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
@@ -10,6 +10,7 @@ import { promptsRepository } from '@/server/modules/prompts/prompts.repository'
 import type { EffectivePolicyResolutionDto } from '@/shared/configs'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
 import { tutorSessionsRepository } from './tutor-sessions.repository'
+import type { TutorSessionActorContext } from './tutor-sessions.types'
 
 export interface TutorSessionsServiceDeps {
   repository: typeof tutorSessionsRepository
@@ -82,5 +83,34 @@ export function getDefaultTutorSessionsServiceDeps(): TutorSessionsServiceDeps {
     now: () => new Date(),
     clampLimit: clampPageLimit,
     getMaxTurnsLimit: () => getEnv().DB_MAX_PAGE_LIMIT
+  }
+}
+
+export async function assertLabSessionAllowsProblem(
+  deps: TutorSessionsServiceDeps,
+  actor: TutorSessionActorContext,
+  problemMeetingNumber: number
+): Promise<void> {
+  if (!actor.labSessionId) {
+    return
+  }
+  const labSession = await deps.repository.findLabSessionGateById(
+    actor.labSessionId,
+    undefined,
+    actor.requestId ?? undefined
+  )
+  const now = deps.now()
+  if (
+    !labSession ||
+    !labSession.isActive ||
+    (labSession.startsAt && labSession.startsAt > now) ||
+    (labSession.endsAt && labSession.endsAt <= now)
+  ) {
+    throw new ForbiddenError('Sesi lab praktikum tidak aktif atau telah berakhir')
+  }
+  if (labSession.meetingNumber !== problemMeetingNumber) {
+    throw new ForbiddenError(
+      'Paket soal tidak sesuai dengan nomor pertemuan sesi lab praktikum Anda'
+    )
   }
 }

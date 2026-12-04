@@ -150,6 +150,9 @@ export function toAppError(error: unknown): AppError {
   if (pgCode === '23505') {
     return new ConflictError('Data bentrok atau sesi aktif sudah ada, silakan coba lagi')
   }
+  if (pgCode === '23503') {
+    return new ConflictError('Referensi data terkait tidak ditemukan atau sedang digunakan')
+  }
   if (pgCode === '22P02') {
     return new ValidationError('Format identifier atau parameter tidak valid')
   }

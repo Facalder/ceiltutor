@@ -2,6 +2,7 @@ import 'server-only'
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
 import type { DbExecutor } from './index'
+import { toRedactedJsonSnapshot } from './redaction'
 import { auditLogs } from './schema/audit-logs'
 import { blindRatings } from './schema/blind-ratings'
 import { configBindings } from './schema/config-bindings'
@@ -65,27 +66,6 @@ export interface RestoreSoftDeleteParams {
   requestId?: string
 }
 
-const REDACTED_SNAPSHOT_KEYS = new Set([
-  'password',
-  'pinHash',
-  'accessGateCodeHash',
-  'accessToken',
-  'refreshToken',
-  'idToken',
-  'token'
-])
-
-function toJsonSafeSnapshot(row: Record<string, unknown>): Record<string, unknown> {
-  const snapshot: Record<string, unknown> = {}
-  for (const [key, value] of Object.entries(row)) {
-    if (REDACTED_SNAPSHOT_KEYS.has(key)) {
-      continue
-    }
-    snapshot[key] = value instanceof Date ? value.toISOString() : value
-  }
-  return snapshot
-}
-
 export async function softDeleteRecord(
   executor: DbExecutor,
   params: SoftDeleteParams
@@ -143,7 +123,7 @@ export async function softDeleteRecord(
       .where(and(inArray(childTable.id, childIds), isNull(childTable.deletedAt)))
   }
 
-  const snapshot = toJsonSafeSnapshot(existing)
+  const snapshot = toRedactedJsonSnapshot(existing)
   const insertedArchives = await executor
     .insert(softDeleteArchives)
     .values({

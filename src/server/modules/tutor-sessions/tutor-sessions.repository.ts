@@ -2,10 +2,11 @@ import 'server-only'
 import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { chatTurns, problems, tutorSessions } from '@/server/db/schema'
+import { chatTurns, labSessions, problems, tutorSessions } from '@/server/db/schema'
 import type { SessionStatus } from '@/shared/constants'
 import type {
   InsertTutorSessionRowInput,
+  TutorSessionLabGateRecord,
   TutorSessionListRow,
   TutorSessionProblemRecord,
   TutorSessionRowRecord,
@@ -179,6 +180,30 @@ export const tutorSessionsRepository = {
           .where(
             and(eq(problems.id, problemId), eq(problems.isActive, true), isNull(problems.deletedAt))
           )
+          .limit(1),
+      { requestId }
+    )
+    return rows[0] ?? null
+  },
+
+  async findLabSessionGateById(
+    labSessionId: string,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<TutorSessionLabGateRecord | null> {
+    const rows = await measureDbQuery(
+      'tutorSessions.findLabSessionGateById',
+      () =>
+        executor
+          .select({
+            id: labSessions.id,
+            meetingNumber: labSessions.meetingNumber,
+            isActive: labSessions.isActive,
+            startsAt: labSessions.startsAt,
+            endsAt: labSessions.endsAt
+          })
+          .from(labSessions)
+          .where(and(eq(labSessions.id, labSessionId), isNull(labSessions.deletedAt)))
           .limit(1),
       { requestId }
     )
