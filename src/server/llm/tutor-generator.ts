@@ -17,6 +17,7 @@ export interface GenerateTutorResponseParams {
   messages: readonly LlmConversationMessage[]
   candidates: readonly LlmRuntimeCandidate[]
   hooks?: LlmExecutionHookOptions
+  abortSignal?: AbortSignal
   runGenerateText?: typeof generateText
 }
 
@@ -50,6 +51,7 @@ export async function generateTutorResponseWithAiSdk(
         maxOutputTokens: candidate.maxOutputTokens ?? undefined,
         maxRetries: 0,
         timeout: Math.min(candidate.timeoutMs, getEnv().GEMINI_TIMEOUT_MS),
+        abortSignal: params.abortSignal,
         ...(googleOptions ? { providerOptions: { google: googleOptions } } : {})
       })
 

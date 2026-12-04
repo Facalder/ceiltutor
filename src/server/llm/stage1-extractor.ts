@@ -30,6 +30,7 @@ export interface ExtractDebuggingEvidenceParams {
   messages: readonly LlmConversationMessage[]
   candidates: readonly LlmRuntimeCandidate[]
   hooks?: LlmExecutionHookOptions
+  abortSignal?: AbortSignal
   runGenerateText?: typeof generateText
 }
 
@@ -61,6 +62,7 @@ export async function extractDebuggingEvidenceWithAiSdk(
         maxOutputTokens: candidate.maxOutputTokens ?? undefined,
         maxRetries: 0,
         timeout: Math.min(candidate.timeoutMs, getEnv().GEMINI_TIMEOUT_MS),
+        abortSignal: params.abortSignal,
         output: Output.object({ schema: stage1StructuredOutputSchema }),
         ...(googleOptions ? { providerOptions: { google: googleOptions } } : {})
       })
