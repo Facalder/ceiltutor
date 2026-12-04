@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, desc, eq, gte, isNull, lte, lt, or, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { activityEvents, tutorSessions } from '@/server/db/schema'
@@ -19,6 +19,12 @@ export interface ActivityEventRowRecord {
   eventType: ActivityEventType
   sessionId: string | null
   occurredAt: Date
+}
+
+export interface ActivityEventDetailRow extends ActivityEventRowRecord {
+  userId: string | null
+  metadata: Record<string, unknown> | null
+  requestId: string | null
 }
 
 export const activityEventsRepository = {
@@ -74,5 +80,71 @@ export const activityEventsRepository = {
       { requestId }
     )
     return rows[0]!
+  },
+
+  async listActivityEventsCursor(
+    filter: {
+      limit: number
+      cursorOccurredAt?: Date
+      cursorId?: string
+      eventType?: ActivityEventType
+      sessionId?: string
+      userId?: string
+      fromDate?: Date
+      toDate?: Date
+    },
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<ActivityEventDetailRow[]> {
+    const conditions: SQL[] = []
+    if (filter.eventType) {
+      conditions.push(eq(activityEvents.eventType, filter.eventType))
+    }
+    if (filter.sessionId) {
+      conditions.push(eq(activityEvents.sessionId, filter.sessionId))
+    }
+    if (filter.userId) {
+      conditions.push(eq(activityEvents.userId, filter.userId))
+    }
+    if (filter.fromDate) {
+      conditions.push(gte(activityEvents.occurredAt, filter.fromDate))
+    }
+    if (filter.toDate) {
+      conditions.push(lte(activityEvents.occurredAt, filter.toDate))
+    }
+    if (filter.cursorOccurredAt && filter.cursorId) {
+      conditions.push(
+        or(
+          lt(activityEvents.occurredAt, filter.cursorOccurredAt),
+          and(
+            eq(activityEvents.occurredAt, filter.cursorOccurredAt),
+            lt(activityEvents.id, filter.cursorId)
+          )
+        )!
+      )
+    }
+
+    const baseQuery = executor
+      .select({
+        id: activityEvents.id,
+        userId: activityEvents.userId,
+        sessionId: activityEvents.sessionId,
+        eventType: activityEvents.eventType,
+        metadata: activityEvents.metadata,
+        requestId: activityEvents.requestId,
+        occurredAt: activityEvents.occurredAt
+      })
+      .from(activityEvents)
+
+    const filtered = conditions.length > 0 ? baseQuery.where(and(...conditions)) : baseQuery
+
+    return await measureDbQuery(
+      'activityEvents.listCursor',
+      () =>
+        filtered
+          .orderBy(desc(activityEvents.occurredAt), desc(activityEvents.id))
+          .limit(filter.limit + 1),
+      { requestId }
+    )
   }
 }

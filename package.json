@@ -16,11 +16,14 @@
     "test:coverage": "vitest run --coverage",
     "test:unit": "vitest run tests/unit",
     "test:integration": "vitest run tests/integration",
+    "test:integration:db": "RUN_LIVE_DB_TESTS=true vitest run --config vitest.db.config.ts",
+    "test:load": "bun run tests/load/chat-concurrency.ts",
     "test:e2e": "playwright test",
     "db:generate": "NODE_OPTIONS='--conditions=react-server' drizzle-kit generate",
     "db:migrate": "NODE_OPTIONS='--conditions=react-server' drizzle-kit migrate",
     "db:push": "NODE_OPTIONS='--conditions=react-server' drizzle-kit push",
     "db:studio": "NODE_OPTIONS='--conditions=react-server' drizzle-kit studio",
+    "db:seed": "bun --conditions=react-server run scripts/seed.ts",
     "prepare": "lefthook install"
   },
   "dependencies": {

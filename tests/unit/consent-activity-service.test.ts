@@ -124,11 +124,23 @@ function createFakeConsentAndActivityEnv() {
         sessionId: input.sessionId,
         occurredAt: input.occurredAt
       }
-    })
+    }),
+    listActivityEventsCursor: vi.fn(async () => [
+      {
+        id: '80000000-0000-4000-8000-000000000001',
+        userId: '11111111-1111-4111-8111-111111111111',
+        sessionId: ownedSessionId,
+        eventType: 'consent_viewed' as const,
+        metadata: { source: 'gate' },
+        requestId: 'req-1',
+        occurredAt: now
+      }
+    ])
   }
 
   const activityService = createActivityEventsService({
     repository: activityRepo as never,
+    clampLimit: (limit?: number) => Math.min(limit ?? 20, 100),
     now: () => now
   })
 
@@ -266,5 +278,13 @@ describe('consent and activity-events services', () => {
       metadata: { ' __proto__ ': 'bad', ' constructor ': 'bad' }
     })
     expect(paddedProto.success).toBe(false)
+
+    const admin = makeActor('admin')
+    await expect(env.activityService.listActivityEvents(student, {})).rejects.toThrow(
+      ForbiddenError
+    )
+    const listed = await env.activityService.listActivityEvents(admin, {})
+    expect(listed.items).toHaveLength(1)
+    expect(listed.items[0]?.eventType).toBe('consent_viewed')
   })
 })

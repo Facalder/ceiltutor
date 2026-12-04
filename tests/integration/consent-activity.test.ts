@@ -146,6 +146,12 @@ function buildTestApp() {
       eventType: params.eventType,
       sessionId: params.sessionId ?? null,
       occurredAt: '2026-12-05T00:09:00.000Z'
+    }),
+    listActivityEvents: async () => ({
+      items: [],
+      nextCursor: null,
+      hasMore: false,
+      limit: 20
     })
   }
 
@@ -263,5 +269,13 @@ describe('consent and activity-events API routes', () => {
         })
       ).status
     ).toBe(201)
+
+    expect(
+      (await app.request('/api/v1/activity-events', { headers: { 'x-test-role': 'student' } }))
+        .status
+    ).toBe(403)
+    expect(
+      (await app.request('/api/v1/activity-events', { headers: { 'x-test-role': 'admin' } })).status
+    ).toBe(200)
   })
 })
