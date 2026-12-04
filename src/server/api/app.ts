@@ -8,6 +8,7 @@ import { securityHeadersMiddleware } from '@/server/api/middleware/security-head
 import type { AppEnv } from '@/server/api/types'
 import { attachOptionalSessionMiddleware } from '@/server/auth/session-guard'
 import { authController } from '@/server/modules/auth/auth.controller'
+import { usersController } from '@/server/modules/users/users.controller'
 import { getPublicEnv, resolveApiBasePath } from '@/shared/env'
 
 export interface CreateApiAppOptions {
@@ -16,6 +17,9 @@ export interface CreateApiAppOptions {
   enableSessionResolution?: boolean
   authRouteController?: ReturnType<
     typeof import('@/server/modules/auth/auth.controller').createAuthController
+  >
+  usersRouteController?: ReturnType<
+    typeof import('@/server/modules/users/users.controller').createUsersController
   >
 }
 
@@ -61,6 +65,7 @@ export function createApiApp(options?: CreateApiAppOptions) {
   return app
     .route('/health', healthRoutes)
     .route('/auth', options?.authRouteController ?? authController)
+    .route('/users', options?.usersRouteController ?? usersController)
 }
 
 export type AppType = ReturnType<typeof createApiApp>
