@@ -10,7 +10,8 @@ const ROOT_TS_FILES = [
   'drizzle.config.ts',
   'next.config.ts',
   'playwright.config.ts',
-  'vitest.config.ts'
+  'vitest.config.ts',
+  'vitest.db.config.ts'
 ]
 const CODE_EXTENSIONS = new Set(['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs'])
 

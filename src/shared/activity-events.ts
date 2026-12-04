@@ -1,5 +1,9 @@
 import { z } from 'zod'
-import { type ActivityEventType, FORBIDDEN_OBJECT_KEYS } from '@/shared/constants'
+import {
+  ACTIVITY_EVENT_TYPES,
+  type ActivityEventType,
+  FORBIDDEN_OBJECT_KEYS
+} from '@/shared/constants'
 import { hasForbiddenObjectKey } from '@/shared/zod-helpers'
 
 export const CLIENT_ACTIVITY_EVENT_TYPES = [
@@ -43,11 +47,32 @@ export const createActivityEventSchema = z.object({
   metadata: activityEventMetadataSchema.nullable().default(null)
 })
 
+export const listActivityEventsQuerySchema = z.object({
+  cursor: z.string().min(1).max(200).optional(),
+  limit: z.coerce.number().int().min(1).optional(),
+  eventType: z.enum(ACTIVITY_EVENT_TYPES).optional(),
+  sessionId: z.string().uuid('ID sesi tutor tidak valid').optional(),
+  userId: z.string().uuid('ID pengguna tidak valid').optional(),
+  fromDate: z.string().datetime({ offset: true }).optional(),
+  toDate: z.string().datetime({ offset: true }).optional()
+})
+
 export type CreateActivityEventInput = z.infer<typeof createActivityEventSchema>
+export type ListActivityEventsQuery = z.infer<typeof listActivityEventsQuerySchema>
 
 export interface ActivityEventCreatedDto {
   id: string
   eventType: ActivityEventType
   sessionId: string | null
+  occurredAt: string
+}
+
+export interface ActivityEventItemDto {
+  id: string
+  userId: string | null
+  sessionId: string | null
+  eventType: ActivityEventType
+  metadata: Record<string, unknown> | null
+  requestId: string | null
   occurredAt: string
 }
