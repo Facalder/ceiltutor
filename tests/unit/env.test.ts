@@ -38,6 +38,7 @@ const validServerEnvInput = {
   GEMINI_TOP_P: '0.95',
   GEMINI_TIMEOUT_MS: '20000',
   LLM_MAX_CONCURRENCY: '15',
+  LLM_RATE_LIMIT_COOLDOWN_SECONDS: '30',
   CLOUDFLARE_AI_GATEWAY_URL: '',
   CLOUDFLARE_AI_GATEWAY_TOKEN: '',
   CACHE_DRIVER: 'memory',
@@ -72,6 +73,7 @@ describe('Zod environment validators', () => {
     expect(parsed.API_RATE_LIMIT_PER_MIN).toBe(60)
     expect(parsed.AI_RATE_LIMIT_PER_MIN).toBe(10)
     expect(parsed.LLM_MAX_CONCURRENCY).toBe(15)
+    expect(parsed.LLM_RATE_LIMIT_COOLDOWN_SECONDS).toBe(30)
     expect(parsed.DB_POOL_MAX).toBe(10)
     expect(parsed.DB_POOL_IDLE_TIMEOUT_MS).toBe(15000)
     expect(parsed.DB_POOL_CONNECTION_TIMEOUT_MS).toBe(5000)
@@ -150,6 +152,12 @@ describe('Zod environment validators', () => {
         DB_HEAVY_QUERY_MAX_CONCURRENCY: '5'
       })
     ).toThrow(/DB_HEAVY_QUERY_MAX_CONCURRENCY/)
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        GEMINI_TEMPERATURE: '1.5'
+      })
+    ).toThrow(/GEMINI_TEMPERATURE/)
   })
 
   it('requires DIRECT_DATABASE_URL for migrations', () => {

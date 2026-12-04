@@ -116,6 +116,15 @@ function isControllerImport(specifier: string): boolean {
   )
 }
 
+function isUnisolatedAiSdkImport(specifier: string): boolean {
+  return (
+    specifier === 'ai' ||
+    specifier.startsWith('ai/') ||
+    matchesPrefix(specifier, '@ai-sdk') ||
+    matchesPrefix(specifier, '@google/genai')
+  )
+}
+
 function checkControllerImports(filePath: string, imports: ImportReference[]): string[] {
   const violations: string[] = []
   for (const item of imports) {
@@ -123,7 +132,7 @@ function checkControllerImports(filePath: string, imports: ImportReference[]): s
       matchesPrefix(item.specifier, 'drizzle-orm') ||
       matchesPrefix(item.specifier, '@/server/db') ||
       matchesPrefix(item.specifier, '@neondatabase/serverless') ||
-      matchesPrefix(item.specifier, '@google/genai') ||
+      isUnisolatedAiSdkImport(item.specifier) ||
       matchesPrefix(item.specifier, '@/server/llm') ||
       matchesPrefix(item.specifier, '@/server/policy') ||
       isRepositoryImport(item.specifier)
@@ -163,7 +172,7 @@ function checkRepositoryImports(filePath: string, imports: ImportReference[]): s
       matchesPrefix(item.specifier, '@hono') ||
       matchesPrefix(item.specifier, '@/server/api') ||
       matchesPrefix(item.specifier, '@/server/llm') ||
-      matchesPrefix(item.specifier, '@google/genai') ||
+      isUnisolatedAiSdkImport(item.specifier) ||
       matchesPrefix(item.specifier, '@/server/policy') ||
       isServiceImport(item.specifier) ||
       isControllerImport(item.specifier)
@@ -222,11 +231,11 @@ export function checkBackendPatternRules(filePath: string, content: string): str
 
       if (
         !item.isTypeOnly &&
-        matchesPrefix(item.specifier, '@google/genai') &&
+        isUnisolatedAiSdkImport(item.specifier) &&
         !normalized.startsWith('src/server/llm/')
       ) {
         violations.push(
-          `${normalized}:${item.line}: @google/genai runtime hanya boleh diimpor dari src/server/llm/`
+          `${normalized}:${item.line}: SDK AI runtime (${item.specifier}) hanya boleh diimpor dari src/server/llm/`
         )
       }
     }
