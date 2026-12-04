@@ -42,6 +42,10 @@ function stubUsersIntegrationEnv() {
   vi.stubEnv('AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES', '2048')
   vi.stubEnv('AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH', '64')
   vi.stubEnv('USER_BULK_IMPORT_MAX_ROWS', '100')
+  vi.stubEnv('LAB_OTP_LENGTH', '6')
+  vi.stubEnv('LAB_OTP_DEFAULT_TTL_SECONDS', '900')
+  vi.stubEnv('LAB_OTP_MIN_TTL_SECONDS', '60')
+  vi.stubEnv('LAB_OTP_MAX_TTL_SECONDS', '14400')
   vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key')
   vi.stubEnv('GEMINI_MODEL_ID', 'gemini-2.5-flash')
   vi.stubEnv('GEMINI_TEMPERATURE', '0.2')
@@ -143,7 +147,6 @@ function buildUsersTestApp() {
       userIds: input.students.map((_, idx) => `22222222-2222-4222-8222-22222222220${idx}`)
     })
   }
-
   const fakeAdminOpsService: typeof usersAdminOpsService = {
     assignRole: async (_actor, _id, input) => ({ ...sampleAdminUser, role: input.role }),
     assignExperimentGroup: async (_actor, _id, input) => ({
@@ -157,7 +160,6 @@ function buildUsersTestApp() {
     }),
     unbanUser: async () => ({ ...sampleAdminUser, banned: false, banReason: null })
   }
-
   const fakeArchiveService: typeof usersArchiveService = {
     softDeleteUser: async (_actor, userId) => ({
       userId,
@@ -170,12 +172,9 @@ function buildUsersTestApp() {
       timestamp: '2026-12-04T13:01:00.000Z'
     })
   }
-
   const fakeAuthGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
     const role = c.req.header('x-test-role') as UserRole | undefined
-    if (!role) {
-      throw new UnauthorizedError()
-    }
+    if (!role) throw new UnauthorizedError()
     c.set('userId', 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa')
     c.set('userRole', role)
     await next()
@@ -201,7 +200,6 @@ describe('users HTTP controller RBAC and validation integration', () => {
     resetServerEnvCache()
     resetLoggerCache()
   })
-
   afterEach(() => {
     vi.unstubAllEnvs()
     resetServerEnvCache()
