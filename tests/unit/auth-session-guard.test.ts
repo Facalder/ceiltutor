@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-import { ForbiddenError, UnauthorizedError } from '@/server/api/errors'
+import { ConflictError, ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import type { AuthAdapter, BetterAuthResolvedSession } from '@/server/auth/adapter'
 import type { DbTransaction } from '@/server/db'
 import { createAuthService } from '@/server/modules/auth/auth.service'
@@ -42,6 +42,7 @@ function createStaffSessionHarness() {
 
   let openSessions: AuthOpenSessionRecord[] = []
   let currentStaff: AuthStaffRecord | null = staffUser
+  let issueSessionError: unknown = null
 
   const service = createAuthService({
     repository: {
@@ -50,7 +51,7 @@ function createStaffSessionHarness() {
       findLabSessionByCode: async () => null,
       findActiveCredentialByUserId: async () => null,
       createParticipantCredential: async () => ({ id: 'cred-1' }),
-      incrementCredentialFailure: async () => {},
+      incrementCredentialFailure: async () => ({ failedAttempts: 1, lockedUntil: null }),
       resetCredentialFailureAndTouch: async () => {}
     },
     sessionRepository: {
@@ -69,13 +70,18 @@ function createStaffSessionHarness() {
       }
     },
     adapter: {
-      issueSessionForUser: async (input) => ({
-        sessionId: '66666666-6666-4666-8666-666666666666',
-        token: 'staff-token',
-        expiresAt: new Date(now.getTime() + 3_600_000),
-        lastSeenAt: now,
-        setCookieHeaders: [`better-auth.session_token=${input.userId}; Path=/; HttpOnly`]
-      }),
+      issueSessionForUser: async (input) => {
+        if (issueSessionError) {
+          throw issueSessionError
+        }
+        return {
+          sessionId: '66666666-6666-4666-8666-666666666666',
+          token: 'staff-token',
+          expiresAt: new Date(now.getTime() + 3_600_000),
+          lastSeenAt: now,
+          setCookieHeaders: [`better-auth.session_token=${input.userId}; Path=/; HttpOnly`]
+        }
+      },
       clearSessionCookies: async () => ['better-auth.session_token=; Max-Age=0; Path=/'],
       getSessionFromHeaders: async () => null
     } as AuthAdapter,
@@ -103,6 +109,9 @@ function createStaffSessionHarness() {
     },
     setStaff: (next: AuthStaffRecord | null) => {
       currentStaff = next
+    },
+    setIssueSessionError: (err: unknown) => {
+      issueSessionError = err
     }
   }
 }
@@ -221,5 +230,15 @@ describe('staff login, session verification, logout, and RBAC guards', () => {
         baseMeta
       )
     ).rejects.toBeInstanceOf(ForbiddenError)
+
+    harness.setStaff(harness.staffUser)
+    harness.setIssueSessionError({ cause: { code: '23505' } })
+    await expect(
+      harness.service.loginStaff(
+        { email: 'admin@ceiltutor.test', password: 'AdminPass123!' },
+        baseMeta,
+        new Headers()
+      )
+    ).rejects.toBeInstanceOf(ConflictError)
   })
 })

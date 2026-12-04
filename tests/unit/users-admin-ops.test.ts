@@ -99,6 +99,7 @@ function createAdminOpsHarness() {
       revokeActiveCredentialsForUser: async () => {
         revokedCredCalls += 1
       },
+      syncActiveCredentialNimForUser: async () => {},
       insertParticipantCredential: async () => {},
       insertParticipantCredentialsBatch: async () => {},
       revokeOpenSessionsForUser: async () => {
@@ -195,6 +196,7 @@ describe('users admin operations and archive safeguards', () => {
       { experimentGroup: 'control', reason: 'Peserta eksklusi pilot' }
     )
     expect(reassigned.experimentGroup).toBe('control')
+    expect(harness.getRevokedSessionCalls()).toBe(1)
   })
 
   it('revokes sessions on ban/soft-delete and validates NIM conflicts on restore', async () => {

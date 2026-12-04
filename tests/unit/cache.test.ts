@@ -54,6 +54,7 @@ describe('cache stores', () => {
         namespaceId: 'ns-1',
         apiToken: 'token-1',
         timeoutMs: 3000,
+        minTtlSeconds: 60,
         defaultTtlSeconds: 300
       },
       mockFetch

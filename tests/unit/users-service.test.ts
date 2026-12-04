@@ -40,6 +40,7 @@ function createUsersHarness() {
   const roleAssignments: Array<{ userId: string; roleId: string }> = []
   let revokedCredCount = 0
   let revokedSessionCount = 0
+  const syncedNims: Array<string | null> = []
 
   const studentRow: UserRowRecord = {
     id: '11111111-1111-4111-8111-111111111111',
@@ -142,6 +143,9 @@ function createUsersHarness() {
       revokeActiveCredentialsForUser: async () => {
         revokedCredCount += 1
       },
+      syncActiveCredentialNimForUser: async (_id, newNim) => {
+        syncedNims.push(newNim)
+      },
       insertParticipantCredential: async (data) => {
         studentCreds.push({ userId: data.userId, nim: data.nim, pinHash: data.pinHash })
       },
@@ -178,6 +182,7 @@ function createUsersHarness() {
     roleAssignments,
     getRevokedCredCount: () => revokedCredCount,
     getRevokedSessionCount: () => revokedSessionCount,
+    syncedNims,
     setLookupTarget: (next: UserRowRecord | null) => {
       lookupTarget = next
     },
@@ -273,5 +278,8 @@ describe('users service role boundaries and operations', () => {
         nim: '103022300111'
       })
     ).rejects.toBeInstanceOf(ConflictError)
+
+    await harness.service.updateUser(adminActor, harness.studentRow.id, { nim: '103022300888' })
+    expect(harness.syncedNims).toEqual(['103022300888'])
   })
 })

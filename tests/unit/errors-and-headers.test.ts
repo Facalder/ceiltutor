@@ -6,7 +6,12 @@ import { z } from 'zod'
 vi.mock('server-only', () => ({}))
 
 import { withTimeout } from '@/server/api/async-handler'
-import { RequestTimeoutError, ValidationError, toAppError } from '@/server/api/errors'
+import {
+  ConflictError,
+  RequestTimeoutError,
+  ValidationError,
+  toAppError
+} from '@/server/api/errors'
 import { ApiClientError, normalizeApiError } from '@/shared/api-error'
 import {
   buildApiSecurityHeaders,
@@ -34,6 +39,14 @@ describe('server and client error normalization', () => {
     const httpErr = toAppError(new HTTPException(403, { message: 'Forbidden' }))
     expect(httpErr.status).toBe(403)
     expect(httpErr.expose).toBe(true)
+
+    const pgDirectConflict = toAppError({ code: '23505' })
+    expect(pgDirectConflict).toBeInstanceOf(ConflictError)
+    expect(pgDirectConflict.status).toBe(409)
+
+    const pgCauseConflict = toAppError({ cause: { code: '23505' } })
+    expect(pgCauseConflict).toBeInstanceOf(ConflictError)
+    expect(pgCauseConflict.status).toBe(409)
   })
 
   it('normalizes Axios timeout, 429, and backend envelope errors into ApiClientError', () => {

@@ -79,6 +79,7 @@ function createBulkHarness() {
     },
     credentialsRepository: {
       revokeActiveCredentialsForUser: async () => {},
+      syncActiveCredentialNimForUser: async () => {},
       insertParticipantCredential: async () => {},
       insertParticipantCredentialsBatch: async (entries) => {
         for (const item of entries) {

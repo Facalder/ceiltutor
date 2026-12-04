@@ -80,8 +80,18 @@ function createStudentAuthHarness() {
         createdCredentials.push({ userId: data.userId, nim: data.nim, pinHash: data.pinHash })
         return { id: '55555555-5555-4555-8555-555555555555' }
       },
-      incrementCredentialFailure: async (_id, attempts, lockedUntil) => {
-        failureUpdates.push({ attempts, lockedUntil })
+      incrementCredentialFailure: async (_id, maxFailedAttempts, lockedUntilCandidate) => {
+        const nextAttempts = (activeCredential?.failedAttempts ?? 0) + 1
+        const nextLocked = nextAttempts >= maxFailedAttempts ? lockedUntilCandidate : null
+        if (activeCredential) {
+          activeCredential = {
+            ...activeCredential,
+            failedAttempts: nextAttempts,
+            lockedUntil: nextLocked
+          }
+        }
+        failureUpdates.push({ attempts: nextAttempts, lockedUntil: nextLocked })
+        return { failedAttempts: nextAttempts, lockedUntil: nextLocked }
       },
       resetCredentialFailureAndTouch: async () => {
         resetCredentialCalls += 1
@@ -190,16 +200,13 @@ describe('student authentication and crypto', () => {
     expect(harness.logs.map((item) => item.eventType)).toEqual(['session_expired', 'login_success'])
   })
 
-  it('rejects closed gate, expired OTP, and condition mismatch without leaking group names', async () => {
+  it('rejects closed gate, expired OTP, condition mismatch, and avoids ban oracle before OTP', async () => {
     const harness = createStudentAuthHarness()
+    const input = { nim: '103022300001', labCode: 'LAB-01-TRT', otp: 'OTP123', pin: '123456' }
     harness.setLabSession({ ...harness.labSession, isGateOpen: false })
 
     await expect(
-      harness.service.loginStudent(
-        { nim: '103022300001', labCode: 'LAB-01-TRT', otp: 'OTP123', pin: '123456' },
-        baseMeta,
-        new Headers()
-      )
+      harness.service.loginStudent(input, baseMeta, new Headers())
     ).rejects.toBeInstanceOf(UnauthorizedError)
     expect(harness.logs.at(-1)?.eventType).toBe('login_failed_otp')
 
@@ -207,16 +214,17 @@ describe('student authentication and crypto', () => {
     harness.setStudent({ ...harness.studentUser, experimentGroup: 'control' })
 
     const err = await harness.service
-      .loginStudent(
-        { nim: '103022300001', labCode: 'LAB-01-TRT', otp: 'OTP123', pin: '123456' },
-        baseMeta,
-        new Headers()
-      )
+      .loginStudent(input, baseMeta, new Headers())
       .catch((error: unknown) => error)
 
     expect(err).toBeInstanceOf(ForbiddenError)
     expect((err as Error).message).not.toMatch(/treatment|control/i)
     expect(harness.logs.at(-1)?.eventType).toBe('login_blocked_condition')
+
+    harness.setStudent({ ...harness.studentUser, banned: true })
+    await expect(
+      harness.service.loginStudent({ ...input, otp: 'WRONG-OTP' }, baseMeta, new Headers())
+    ).rejects.toBeInstanceOf(UnauthorizedError)
   })
 
   it('locks PIN after max failed attempts and blocks concurrent student session', async () => {
@@ -258,19 +266,19 @@ describe('student authentication and crypto', () => {
   it('activates student PIN once and rejects duplicate activation', async () => {
     const harness = createStudentAuthHarness()
     harness.setActiveCredential(null)
+    const activatePayload = {
+      nim: '103022300001',
+      labCode: 'LAB-01-TRT',
+      otp: 'OTP123',
+      pin: '654321',
+      confirmPin: '654321'
+    }
 
     const activated = await harness.service.activateStudentPin(
-      {
-        nim: '103022300001',
-        labCode: 'LAB-01-TRT',
-        otp: 'OTP123',
-        pin: '654321',
-        confirmPin: '654321'
-      },
+      activatePayload,
       baseMeta,
       new Headers()
     )
-
     expect(activated.payload.user.nim).toBe('103022300001')
     expect(harness.createdCredentials).toEqual([
       { userId: harness.studentUser.id, nim: '103022300001', pinHash: 'hash:654321' }
@@ -278,17 +286,7 @@ describe('student authentication and crypto', () => {
 
     harness.setActiveCredential(harness.credential)
     await expect(
-      harness.service.activateStudentPin(
-        {
-          nim: '103022300001',
-          labCode: 'LAB-01-TRT',
-          otp: 'OTP123',
-          pin: '654321',
-          confirmPin: '654321'
-        },
-        baseMeta,
-        new Headers()
-      )
+      harness.service.activateStudentPin(activatePayload, baseMeta, new Headers())
     ).rejects.toBeInstanceOf(ConflictError)
   })
 })

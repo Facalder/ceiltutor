@@ -34,6 +34,8 @@ function stubAuthTestEnv() {
   vi.stubEnv('AUTH_PIN_LOCKOUT_SECONDS', '300')
   vi.stubEnv('AUTH_LAST_SEEN_THROTTLE_SECONDS', '60')
   vi.stubEnv('AUTH_LOGIN_RATE_LIMIT_PER_MIN', '20')
+  vi.stubEnv('AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES', '2048')
+  vi.stubEnv('AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH', '64')
   vi.stubEnv('USER_BULK_IMPORT_MAX_ROWS', '100')
   vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key')
   vi.stubEnv('GEMINI_MODEL_ID', 'gemini-2.5-flash')
@@ -44,6 +46,7 @@ function stubAuthTestEnv() {
   vi.stubEnv('CLOUDFLARE_AI_GATEWAY_URL', '')
   vi.stubEnv('CLOUDFLARE_AI_GATEWAY_TOKEN', '')
   vi.stubEnv('CACHE_DRIVER', 'memory')
+  vi.stubEnv('CACHE_MIN_TTL_SECONDS', '60')
   vi.stubEnv('CACHE_DEFAULT_TTL_SECONDS', '300')
   vi.stubEnv('CLOUDFLARE_KV_API_BASE_URL', 'https://api.cloudflare.com/client/v4')
   vi.stubEnv('CLOUDFLARE_KV_TIMEOUT_MS', '3000')
@@ -221,6 +224,13 @@ describe('auth HTTP controller integration', () => {
     })
     expect(nim2Allowed.status).toBe(200)
 
+    const externalAttackerSameNim = await app.request('/api/v1/auth/student/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.77' },
+      body: JSON.stringify({ nim: '103022300001', labCode: 'LAB-1', otp: 'OTP1', pin: '123456' })
+    })
+    expect(externalAttackerSameNim.status).toBe(200)
+
     const staffRes = await app.request('/api/v1/auth/staff/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -242,11 +252,48 @@ describe('auth HTTP controller integration', () => {
     const meBody = (await okMe.json()) as { success: boolean; data: { user: { role: string } } }
     expect(meBody.data.user.role).toBe('student')
 
-    const logoutRes = await app.request('/api/v1/auth/logout', {
+    const missingOriginLogout = await app.request('/api/v1/auth/logout', {
       method: 'POST',
       headers: { cookie: 'better-auth.session_token=valid' }
     })
+    expect(missingOriginLogout.status).toBe(403)
+
+    const logoutRes = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: {
+        cookie: 'better-auth.session_token=valid',
+        origin: 'http://localhost:3000'
+      }
+    })
     expect(logoutRes.status).toBe(200)
     expect(logoutRes.headers.get('set-cookie')).toContain('Max-Age=0')
+
+    const crossSiteCsrf = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: {
+        cookie: 'better-auth.session_token=valid',
+        origin: 'https://evil.example',
+        'sec-fetch-site': 'cross-site'
+      }
+    })
+    expect(crossSiteCsrf.status).toBe(403)
+
+    const badOriginCsrf = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: {
+        cookie: 'better-auth.session_token=valid',
+        origin: 'https://evil.example'
+      }
+    })
+    expect(badOriginCsrf.status).toBe(403)
+
+    const sameOriginLogout = await app.request('/api/v1/auth/logout', {
+      method: 'POST',
+      headers: {
+        cookie: 'better-auth.session_token=valid',
+        'sec-fetch-site': 'same-origin'
+      }
+    })
+    expect(sameOriginLogout.status).toBe(200)
   })
 })
