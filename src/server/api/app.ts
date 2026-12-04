@@ -1,6 +1,7 @@
 import 'server-only'
 import { Hono, type MiddlewareHandler } from 'hono'
 import { healthRoutes } from '@/server/api/health'
+import { csrfProtectionMiddleware } from '@/server/api/middleware/csrf'
 import { globalErrorHandler, notFoundHandler } from '@/server/api/middleware/error-handler'
 import { rateLimitMiddleware } from '@/server/api/middleware/rate-limit'
 import { requestLoggerMiddleware } from '@/server/api/middleware/request-logger'
@@ -39,6 +40,7 @@ export function createApiApp(options?: CreateApiAppOptions) {
 
   app.use('*', requestLoggerMiddleware)
   app.use('*', securityHeadersMiddleware)
+  app.use('*', csrfProtectionMiddleware)
 
   if (options?.enableSessionResolution ?? true) {
     app.use('*', attachOptionalSessionMiddleware)

@@ -120,9 +120,34 @@ export function formatValidationIssues(
   }))
 }
 
+export function extractPgErrorCode(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null) {
+    return null
+  }
+  const record = error as { code?: unknown; cause?: unknown }
+  if (typeof record.code === 'string') {
+    return record.code
+  }
+  if (typeof record.cause === 'object' && record.cause !== null) {
+    const causeCode = (record.cause as { code?: unknown }).code
+    if (typeof causeCode === 'string') {
+      return causeCode
+    }
+  }
+  return null
+}
+
+export function isUniqueConstraintError(error: unknown): boolean {
+  return extractPgErrorCode(error) === '23505'
+}
+
 export function toAppError(error: unknown): AppError {
   if (error instanceof AppError) {
     return error
+  }
+
+  if (isUniqueConstraintError(error)) {
+    return new ConflictError('Data bentrok atau sesi aktif sudah ada, silakan coba lagi')
   }
 
   if (error instanceof ZodError) {
