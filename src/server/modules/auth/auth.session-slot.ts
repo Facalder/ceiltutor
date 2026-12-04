@@ -1,5 +1,10 @@
 import 'server-only'
-import { ConflictError, ForbiddenError, UnauthorizedError } from '@/server/api/errors'
+import {
+  ConflictError,
+  ForbiddenError,
+  isUniqueConstraintError,
+  UnauthorizedError
+} from '@/server/api/errors'
 import type { AuthAdapter, BetterAuthResolvedSession } from '@/server/auth/adapter'
 import type { AuthSessionResponseDto, LogoutResponseDto } from '@/shared/auth'
 import type { SessionAccessEventType } from '@/shared/constants'
@@ -155,15 +160,25 @@ export async function issueAndAuditSession(
     headers: Headers
   }
 ): Promise<AuthCookieActionResult> {
-  const issued = await deps.adapter.issueSessionForUser({
-    userId: params.user.id,
-    labSessionId: params.labSessionId,
-    deviceFingerprint: params.deviceFingerprint,
-    clientLabel: params.clientLabel,
-    ipAddress: params.meta.ipAddress,
-    userAgent: params.meta.userAgent,
-    headers: params.headers
-  })
+  let issued: Awaited<ReturnType<AuthAdapter['issueSessionForUser']>>
+  try {
+    issued = await deps.adapter.issueSessionForUser({
+      userId: params.user.id,
+      labSessionId: params.labSessionId,
+      deviceFingerprint: params.deviceFingerprint,
+      clientLabel: params.clientLabel,
+      ipAddress: params.meta.ipAddress,
+      userAgent: params.meta.userAgent,
+      headers: params.headers
+    })
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new ConflictError(
+        'Akun Anda masih memiliki sesi aktif di perangkat lain. Hubungi moderator untuk melepas kunci sesi.'
+      )
+    }
+    throw error
+  }
 
   await deps.sessionRepository.insertSessionAccessLog(
     buildAccessLogEntry({

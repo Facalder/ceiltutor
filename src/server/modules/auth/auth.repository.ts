@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, isNull } from 'drizzle-orm'
+import { and, eq, isNull, sql } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { account, labSessions, participantCredentials, user } from '@/server/db/schema'
@@ -155,23 +155,29 @@ export const authRepository = {
 
   async incrementCredentialFailure(
     credentialId: string,
-    failedAttempts: number,
-    lockedUntil: Date | null,
+    maxFailedAttempts: number,
+    lockedUntilCandidate: Date,
     executor: DbExecutor = getDb(),
     requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
+  ): Promise<{ failedAttempts: number; lockedUntil: Date | null }> {
+    const lockedUntilIso = lockedUntilCandidate.toISOString()
+    const rows = await measureDbQuery(
       'auth.incrementCredentialFailure',
       () =>
         executor
           .update(participantCredentials)
           .set({
-            failedAttempts,
-            lockedUntil
+            failedAttempts: sql`${participantCredentials.failedAttempts} + 1`,
+            lockedUntil: sql<Date | null>`CASE WHEN ${participantCredentials.failedAttempts} + 1 >= ${maxFailedAttempts} THEN ${lockedUntilIso}::timestamptz ELSE ${participantCredentials.lockedUntil} END`
           })
-          .where(eq(participantCredentials.id, credentialId)),
+          .where(eq(participantCredentials.id, credentialId))
+          .returning({
+            failedAttempts: participantCredentials.failedAttempts,
+            lockedUntil: participantCredentials.lockedUntil
+          }),
       { requestId }
     )
+    return rows[0] ?? { failedAttempts: maxFailedAttempts, lockedUntil: lockedUntilCandidate }
   },
 
   async resetCredentialFailureAndTouch(

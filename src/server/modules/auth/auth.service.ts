@@ -1,5 +1,10 @@
 import 'server-only'
-import { ConflictError, ForbiddenError, UnauthorizedError } from '@/server/api/errors'
+import {
+  ConflictError,
+  ForbiddenError,
+  isUniqueConstraintError,
+  UnauthorizedError
+} from '@/server/api/errors'
 import {
   type AuthAdapter,
   authAdapter,
@@ -149,18 +154,27 @@ export function createAuthService(customDeps?: Partial<AuthServiceDeps>) {
       })
 
       const pinHash = await deps.hashSecret(input.pin)
-      await deps.runInTransaction(async (tx) => {
-        await deps.repository.createParticipantCredential(
-          {
-            userId: foundUser.id,
-            nim: foundUser.nim ?? input.nim,
-            pinHash,
-            now
-          },
-          tx,
-          meta.requestId ?? undefined
-        )
-      })
+      try {
+        await deps.runInTransaction(async (tx) => {
+          await deps.repository.createParticipantCredential(
+            {
+              userId: foundUser.id,
+              nim: foundUser.nim ?? input.nim,
+              pinHash,
+              now
+            },
+            tx,
+            meta.requestId ?? undefined
+          )
+        })
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          throw new ConflictError(
+            'PIN pribadi sudah aktif. Gunakan login normal atau hubungi moderator untuk reset PIN.'
+          )
+        }
+        throw error
+      }
 
       return await issueAndAuditSession(deps, {
         user: foundUser,

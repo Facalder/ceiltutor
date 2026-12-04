@@ -16,10 +16,9 @@ export interface StudentGateDeps {
   }
 }
 
-export async function assertStudentEligible(
+async function findActiveStudentCandidate(
   deps: StudentGateDeps,
   nim: string,
-  now: Date,
   meta: AuthRequestMeta
 ): Promise<AuthUserRecord> {
   const foundUser = await deps.repository.findActiveUserByNim(
@@ -45,28 +44,10 @@ export async function assertStudentEligible(
     throw new UnauthorizedError('NIM, kode sesi, OTP, atau PIN tidak valid')
   }
 
-  if (isUserCurrentlyBanned(foundUser, now)) {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: foundUser.id,
-        nim: foundUser.nim,
-        sessionId: null,
-        labSessionId: null,
-        eventType: 'login_blocked_locked',
-        success: false,
-        failureReason: 'user_banned',
-        meta
-      }),
-      undefined,
-      meta.requestId ?? undefined
-    )
-    throw new ForbiddenError('Akun Anda sedang dinonaktifkan. Hubungi moderator atau admin.')
-  }
-
   return foundUser
 }
 
-export async function verifyStudentLabGate(
+async function verifyLabOtpWindow(
   deps: StudentGateDeps,
   params: {
     user: AuthUserRecord
@@ -117,26 +98,6 @@ export async function verifyStudentLabGate(
     throw new UnauthorizedError('Kode sesi lab atau OTP tidak valid atau sudah kedaluwarsa')
   }
 
-  if (!params.user.experimentGroup || params.user.experimentGroup !== labSession.targetCondition) {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: params.user.id,
-        nim: params.user.nim,
-        sessionId: null,
-        labSessionId: labSession.id,
-        eventType: 'login_blocked_condition',
-        success: false,
-        failureReason: 'lab_session_assignment_mismatch',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
-    throw new ForbiddenError(
-      'Akun Anda tidak terjadwal pada sesi praktikum ini. Hubungi moderator.'
-    )
-  }
-
   return labSession
 }
 
@@ -182,19 +143,19 @@ export async function verifyStudentPinCredential(
   const isPinMatch = await deps.verifySecret(params.pin, credential.pinHash)
   if (!isPinMatch) {
     const config = deps.getAuthConfig()
-    const nextAttempts = credential.failedAttempts + 1
-    const shouldLock = nextAttempts >= config.pinMaxFailedAttempts
-    const lockedUntil = shouldLock
-      ? new Date(params.now.getTime() + config.pinLockoutSeconds * 1000)
-      : null
+    const lockedUntilCandidate = new Date(params.now.getTime() + config.pinLockoutSeconds * 1000)
 
-    await deps.repository.incrementCredentialFailure(
+    const updated = await deps.repository.incrementCredentialFailure(
       credential.id,
-      nextAttempts,
-      lockedUntil,
+      config.pinMaxFailedAttempts,
+      lockedUntilCandidate,
       undefined,
       params.meta.requestId ?? undefined
     )
+    const shouldLock =
+      updated.failedAttempts >= config.pinMaxFailedAttempts ||
+      (updated.lockedUntil !== null && updated.lockedUntil > params.now)
+
     await deps.sessionRepository.insertSessionAccessLog(
       buildAccessLogEntry({
         userId: params.user.id,
@@ -225,13 +186,52 @@ export async function resolveEligibleStudentAndLabGate(
     meta: AuthRequestMeta
   }
 ): Promise<{ user: AuthUserRecord; labSession: AuthLabSessionRecord }> {
-  const user = await assertStudentEligible(deps, params.nim, params.now, params.meta)
-  const labSession = await verifyStudentLabGate(deps, {
+  const user = await findActiveStudentCandidate(deps, params.nim, params.meta)
+  const labSession = await verifyLabOtpWindow(deps, {
     user,
     labCode: params.labCode,
     otp: params.otp,
     now: params.now,
     meta: params.meta
   })
+
+  if (isUserCurrentlyBanned(user, params.now)) {
+    await deps.sessionRepository.insertSessionAccessLog(
+      buildAccessLogEntry({
+        userId: user.id,
+        nim: user.nim,
+        sessionId: null,
+        labSessionId: labSession.id,
+        eventType: 'login_blocked_locked',
+        success: false,
+        failureReason: 'user_banned',
+        meta: params.meta
+      }),
+      undefined,
+      params.meta.requestId ?? undefined
+    )
+    throw new ForbiddenError('Akun Anda sedang dinonaktifkan. Hubungi moderator atau admin.')
+  }
+
+  if (!user.experimentGroup || user.experimentGroup !== labSession.targetCondition) {
+    await deps.sessionRepository.insertSessionAccessLog(
+      buildAccessLogEntry({
+        userId: user.id,
+        nim: user.nim,
+        sessionId: null,
+        labSessionId: labSession.id,
+        eventType: 'login_blocked_condition',
+        success: false,
+        failureReason: 'lab_session_assignment_mismatch',
+        meta: params.meta
+      }),
+      undefined,
+      params.meta.requestId ?? undefined
+    )
+    throw new ForbiddenError(
+      'Akun Anda tidak terjadwal pada sesi praktikum ini. Hubungi moderator.'
+    )
+  }
+
   return { user, labSession }
 }

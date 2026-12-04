@@ -15,21 +15,58 @@ import { buildRateLimitMiddleware } from '@/server/rate-limit'
 import { staffLoginSchema, studentActivatePinSchema, studentLoginSchema } from '@/shared/auth'
 import { authService } from './auth.service'
 
+function sanitizeRateLimitPart(rawValue: string, maxLength: number): string {
+  return rawValue
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_@.-]/g, '')
+    .slice(0, maxLength)
+}
+
+function formatFallbackLoginKey(c: Context<AppEnv>, maxLength: number): string {
+  const fallbackIp = extractTrustedClientIp(c)
+  return fallbackIp ? `auth:ip:${fallbackIp.slice(0, maxLength)}` : 'auth:anonymous'
+}
+
 async function resolveLoginRateLimitKey(c: Context<AppEnv>): Promise<string> {
-  try {
-    const body = (await c.req.raw.clone().json()) as Record<string, unknown>
-    if (typeof body.nim === 'string' && body.nim.trim().length > 0) {
-      return `auth:nim:${body.nim.trim().toLowerCase()}`
+  const env = getEnv()
+  const maxBodyBytes = env.AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES
+  const maxKeyPartLength = env.AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH
+
+  const contentLengthHeader = c.req.header('content-length')
+  if (contentLengthHeader) {
+    const parsedLength = Number(contentLengthHeader)
+    if (Number.isFinite(parsedLength) && parsedLength > maxBodyBytes) {
+      return formatFallbackLoginKey(c, maxKeyPartLength)
     }
-    if (typeof body.email === 'string' && body.email.trim().length > 0) {
-      return `auth:email:${body.email.trim().toLowerCase()}`
+  }
+
+  try {
+    const rawText = await c.req.raw.clone().text()
+    if (rawText.length === 0 || rawText.length > maxBodyBytes) {
+      return formatFallbackLoginKey(c, maxKeyPartLength)
+    }
+    const body = JSON.parse(rawText) as Record<string, unknown>
+    const trustedIp = extractTrustedClientIp(c)
+    const ipSuffix = trustedIp ? `:${trustedIp.slice(0, maxKeyPartLength)}` : ''
+
+    if (typeof body.nim === 'string') {
+      const safeNim = sanitizeRateLimitPart(body.nim, maxKeyPartLength)
+      if (safeNim.length > 0) {
+        return `auth:nim:${safeNim}${ipSuffix}`
+      }
+    }
+    if (typeof body.email === 'string') {
+      const safeEmail = sanitizeRateLimitPart(body.email, maxKeyPartLength)
+      if (safeEmail.length > 0) {
+        return `auth:email:${safeEmail}${ipSuffix}`
+      }
     }
   } catch {
-    const fallbackIp = extractTrustedClientIp(c)
-    return fallbackIp ? `auth:ip:${fallbackIp}` : 'auth:anonymous'
+    return formatFallbackLoginKey(c, maxKeyPartLength)
   }
-  const fallbackIp = extractTrustedClientIp(c)
-  return fallbackIp ? `auth:ip:${fallbackIp}` : 'auth:anonymous'
+
+  return formatFallbackLoginKey(c, maxKeyPartLength)
 }
 
 function createAuthLoginRateLimitMiddleware(limitOverride?: number): MiddlewareHandler<AppEnv> {

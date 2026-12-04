@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, eq, inArray } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { clampPageLimit } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { session, sessionAccessLogs } from '@/server/db/schema'
 import type { AuthOpenSessionRecord, SessionAccessLogInput } from './auth.types'
@@ -23,7 +24,7 @@ export const authSessionRepository = {
           })
           .from(session)
           .where(and(eq(session.userId, userId), eq(session.isRevoked, false)))
-          .limit(20),
+          .limit(clampPageLimit()),
       { requestId }
     )
   },
