@@ -175,6 +175,7 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
         requestId: actor.requestId
       })
 
+      const now = deps.now()
       const updated = await deps.runInTransaction(async (tx) => {
         const nextRow = await deps.repository.updateUserFields(
           target.id,
@@ -188,6 +189,16 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
           tx,
           actor.requestId ?? undefined
         )
+        if (input.nim !== undefined && input.nim !== target.nim) {
+          await deps.credentialsRepository.syncActiveCredentialNimForUser(
+            target.id,
+            input.nim,
+            actor.actorId,
+            now,
+            tx,
+            actor.requestId ?? undefined
+          )
+        }
         await recordUserAudit(deps, tx, actor, {
           action: 'user.updated',
           entityId: target.id,

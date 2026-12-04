@@ -37,6 +37,38 @@ export const usersCredentialsRepository = {
     )
   },
 
+  async syncActiveCredentialNimForUser(
+    userId: string,
+    newNim: string | null,
+    actorId: string,
+    now: Date,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<void> {
+    if (newNim === null) {
+      await usersCredentialsRepository.revokeActiveCredentialsForUser(
+        userId,
+        now,
+        actorId,
+        'nim_cleared',
+        executor,
+        requestId
+      )
+      return
+    }
+    await measureDbQuery(
+      'users.syncActiveCredentialNimForUser',
+      () =>
+        executor
+          .update(participantCredentials)
+          .set({ nim: newNim })
+          .where(
+            and(eq(participantCredentials.userId, userId), isNull(participantCredentials.revokedAt))
+          ),
+      { requestId }
+    )
+  },
+
   async insertParticipantCredential(
     data: {
       userId: string

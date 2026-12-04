@@ -128,6 +128,7 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
         }
       }
 
+      const now = deps.now()
       const updated = await deps.runInTransaction(async (tx) => {
         const nextUser = await deps.repository.updateUserFields(
           target.id,
@@ -135,6 +136,16 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
           tx,
           actor.requestId ?? undefined
         )
+        if (target.experimentGroup !== input.experimentGroup) {
+          await deps.credentialsRepository.revokeOpenSessionsForUser(
+            target.id,
+            now,
+            actor.actorId,
+            'experiment_group_changed',
+            tx,
+            actor.requestId ?? undefined
+          )
+        }
         await recordUserAudit(deps, tx, actor, {
           action: 'user.experiment_group_assigned',
           entityId: target.id,
@@ -145,7 +156,7 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
         return nextUser
       })
 
-      return await enrichSingleUserDto(deps, updated, deps.now(), actor.requestId, toAdminUserDto)
+      return await enrichSingleUserDto(deps, updated, now, actor.requestId, toAdminUserDto)
     },
 
     async banUser(
