@@ -146,8 +146,15 @@ export function toAppError(error: unknown): AppError {
     return error
   }
 
-  if (isUniqueConstraintError(error)) {
+  const pgCode = extractPgErrorCode(error)
+  if (pgCode === '23505') {
     return new ConflictError('Data bentrok atau sesi aktif sudah ada, silakan coba lagi')
+  }
+  if (pgCode === '22P02') {
+    return new ValidationError('Format identifier atau parameter tidak valid')
+  }
+  if (pgCode === '23514') {
+    return new ValidationError('Data melanggar batasan aturan integritas')
   }
 
   if (error instanceof ZodError) {

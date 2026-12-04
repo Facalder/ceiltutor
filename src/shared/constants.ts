@@ -38,6 +38,27 @@ export type LlmCallStatus = (typeof LLM_CALL_STATUSES)[number]
 export const SOFT_DELETE_STATUSES = ['deleted', 'restored', 'purged'] as const
 export type SoftDeleteStatus = (typeof SOFT_DELETE_STATUSES)[number]
 
+export const SOFT_DELETABLE_ENTITY_TYPES = [
+  'user',
+  'rbac_roles',
+  'rbac_permissions',
+  'problems',
+  'policy_configs',
+  'llm_configs',
+  'prompt_configs',
+  'consent_protocols',
+  'lab_sessions',
+  'config_bindings',
+  'tutor_sessions',
+  'blind_ratings',
+  'turn_consensus_ratings',
+  'tam_instruments',
+  'tam_questions',
+  'tam_responses'
+] as const
+
+export type SoftDeletableEntityType = (typeof SOFT_DELETABLE_ENTITY_TYPES)[number]
+
 export const ACTIVITY_EVENT_TYPES = [
   'consent_viewed',
   'consent_accepted',
@@ -66,3 +87,16 @@ export const SESSION_ACCESS_EVENT_TYPES = [
   'logout'
 ] as const
 export type SessionAccessEventType = (typeof SESSION_ACCESS_EVENT_TYPES)[number]
+
+export const MIN_MEETING_NUMBER = 1
+export const MAX_MEETING_NUMBER = 3
+export const MAX_OFFSET_PAGE_NUMBER = 10000
+export const MAX_TAM_QUESTIONS_PER_INSTRUMENT = 40
+export const COHENS_KAPPA_TARGET = 0.75
+export const PARTICIPANT_CODE_HASH_LENGTH = 12
+export const RATER_ALIAS_HASH_LENGTH = 8
+
+export const FORBIDDEN_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+export const UPPERCASE_CODE_PATTERN = /^[A-Z0-9_-]+$/
+export const VERSION_CODE_PATTERN = /^[a-zA-Z0-9._-]+$/

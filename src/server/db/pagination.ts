@@ -1,5 +1,7 @@
 import 'server-only'
+import { ValidationError } from '@/server/api/errors'
 import { getEnv } from '@/server/env'
+import { isValidUuid } from '@/shared/zod-helpers'
 
 export interface CursorPageResult<T> {
   items: T[]
@@ -62,4 +64,23 @@ export function buildOffsetPage<T>(
     total: safeTotal,
     totalPages
   }
+}
+
+export function decodeTimestampIdCursor(
+  cursor?: string,
+  label = 'pagination'
+): { timestamp?: Date; id?: string } {
+  if (!cursor) {
+    return {}
+  }
+  const sep = cursor.indexOf('|')
+  if (sep <= 0 || sep === cursor.length - 1) {
+    throw new ValidationError(`Format cursor ${label} tidak valid`)
+  }
+  const timestamp = new Date(cursor.slice(0, sep))
+  const id = cursor.slice(sep + 1)
+  if (Number.isNaN(timestamp.getTime()) || !isValidUuid(id)) {
+    throw new ValidationError(`Nilai cursor ${label} tidak valid`)
+  }
+  return { timestamp, id }
 }

@@ -41,6 +41,10 @@ export const serverEnvSchema = z
     AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES: z.coerce.number().int().positive(),
     AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH: z.coerce.number().int().positive(),
     USER_BULK_IMPORT_MAX_ROWS: z.coerce.number().int().positive(),
+    LAB_OTP_LENGTH: z.coerce.number().int().min(4).max(32),
+    LAB_OTP_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive(),
+    LAB_OTP_MIN_TTL_SECONDS: z.coerce.number().int().positive(),
+    LAB_OTP_MAX_TTL_SECONDS: z.coerce.number().int().positive(),
     GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY wajib diisi'),
     GEMINI_MODEL_ID: z.string().min(1, 'GEMINI_MODEL_ID wajib diisi'),
     GEMINI_TEMPERATURE: z.coerce.number().min(0).max(1),
@@ -88,6 +92,26 @@ export const serverEnvSchema = z
         code: 'custom',
         path: ['CACHE_DEFAULT_TTL_SECONDS'],
         message: 'CACHE_DEFAULT_TTL_SECONDS tidak boleh lebih kecil dari CACHE_MIN_TTL_SECONDS'
+      })
+    }
+
+    if (data.LAB_OTP_MIN_TTL_SECONDS > data.LAB_OTP_MAX_TTL_SECONDS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LAB_OTP_MIN_TTL_SECONDS'],
+        message: 'LAB_OTP_MIN_TTL_SECONDS tidak boleh melebihi LAB_OTP_MAX_TTL_SECONDS'
+      })
+    }
+
+    if (
+      data.LAB_OTP_DEFAULT_TTL_SECONDS < data.LAB_OTP_MIN_TTL_SECONDS ||
+      data.LAB_OTP_DEFAULT_TTL_SECONDS > data.LAB_OTP_MAX_TTL_SECONDS
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['LAB_OTP_DEFAULT_TTL_SECONDS'],
+        message:
+          'LAB_OTP_DEFAULT_TTL_SECONDS harus berada di antara LAB_OTP_MIN_TTL_SECONDS dan LAB_OTP_MAX_TTL_SECONDS'
       })
     }
 

@@ -69,7 +69,7 @@ async function acquireHeavySlot(): Promise<void> {
 
 export async function runHeavyDbQuery<T>(
   operation: string,
-  fn: () => Promise<T>,
+  fn: (signal: AbortSignal) => Promise<T>,
   context?: DbQueryContext
 ): Promise<T> {
   await acquireHeavySlot()
@@ -77,7 +77,12 @@ export async function runHeavyDbQuery<T>(
     const timeoutMs = getEnv().DB_STATEMENT_TIMEOUT_MS
     return await measureDbQuery(
       operation,
-      () => withTimeout(fn(), timeoutMs, 'Query analitik melebihi batas waktu eksekusi'),
+      () =>
+        withTimeout(
+          (signal) => fn(signal),
+          timeoutMs,
+          'Query analitik melebihi batas waktu eksekusi'
+        ),
       context
     )
   } finally {

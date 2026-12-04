@@ -1,6 +1,6 @@
 import 'server-only'
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm'
-import { ConflictError, NotFoundError } from '@/server/api/errors'
+import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
 import type { DbExecutor } from './index'
 import { auditLogs } from './schema/audit-logs'
 import { blindRatings } from './schema/blind-ratings'
@@ -101,17 +101,29 @@ export async function softDeleteRecord(
   if (!existing) {
     throw new NotFoundError('Data yang akan dihapus tidak ditemukan atau sudah dihapus')
   }
+  if ('isFrozen' in existing && existing.isFrozen === true) {
+    throw new ForbiddenError('Rekaman yang sudah dibekukan tidak dapat dihapus')
+  }
 
   const now = new Date()
   const cascadeItems = params.cascadeItems ?? []
+  const frozenCol = (targetTable as { isFrozen?: typeof consentProtocols.isFrozen }).isFrozen
+  const deleteCondition = frozenCol
+    ? and(eq(targetTable.id, params.recordId), isNull(targetTable.deletedAt), eq(frozenCol, false))
+    : and(eq(targetTable.id, params.recordId), isNull(targetTable.deletedAt))
 
-  await executor
+  const deletedRows = await executor
     .update(targetTable)
     .set({
       deletedAt: now,
       deletedBy: params.actorId
     })
-    .where(and(eq(targetTable.id, params.recordId), isNull(targetTable.deletedAt)))
+    .where(deleteCondition)
+    .returning({ id: targetTable.id })
+
+  if (deletedRows.length === 0) {
+    throw new ConflictError('Rekaman sudah dihapus atau dibekukan secara bersamaan')
+  }
 
   const groupedCascades = new Map<SoftDeletableEntityType, string[]>()
   for (const item of cascadeItems) {
@@ -189,6 +201,9 @@ export async function restoreSoftDeletedRecord(
   }
 
   const now = new Date()
+  if (archive.expiresAt && archive.expiresAt <= now) {
+    throw new ConflictError('Arsip soft-delete telah kedaluwarsa dan tidak dapat dipulihkan')
+  }
   const targetTable = SOFT_DELETABLE_TABLE_MAP[params.entityType]
   const restoredRows = await executor
     .update(targetTable)
@@ -211,9 +226,10 @@ export async function restoreSoftDeletedRecord(
     groupedCascades.set(item.entityType, ids)
   }
 
+  let restoredCascadeCount = 0
   for (const [childEntityType, childIds] of groupedCascades.entries()) {
     const childTable = SOFT_DELETABLE_TABLE_MAP[childEntityType]
-    await executor
+    const childRestored = await executor
       .update(childTable)
       .set({
         deletedAt: null,
@@ -221,6 +237,8 @@ export async function restoreSoftDeletedRecord(
         restoredBy: params.actorId
       })
       .where(and(inArray(childTable.id, childIds), isNotNull(childTable.deletedAt)))
+      .returning({ id: childTable.id })
+    restoredCascadeCount += childRestored.length
   }
 
   await executor
@@ -248,6 +266,6 @@ export async function restoreSoftDeletedRecord(
   return {
     archiveId: archive.id,
     restoredAt: now,
-    restoredCascadeCount: archive.cascadeManifest.length
+    restoredCascadeCount
   }
 }

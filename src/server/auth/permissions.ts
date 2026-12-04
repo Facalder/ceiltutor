@@ -41,6 +41,12 @@ export const RBAC_PERMISSION_DEFINITIONS = [
     description: 'Melihat daftar sesi lab'
   },
   {
+    code: 'lab_session:manage',
+    resource: 'lab_session',
+    action: 'manage',
+    description: 'Membuat, memperbarui, dan menghapus sesi lab praktikum'
+  },
+  {
     code: 'lab_session:manage_gate',
     resource: 'lab_session',
     action: 'manage_gate',
