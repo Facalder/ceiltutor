@@ -15,7 +15,7 @@ export const userIdParamSchema = z.object({
 
 export const listUsersQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).optional(),
   search: z.string().trim().min(1).max(100).optional(),
   role: z.enum(USER_ROLES).optional(),
   experimentGroup: z.enum(EXPERIMENT_GROUPS).optional(),
@@ -31,7 +31,7 @@ export const listUsersQuerySchema = z.object({
 
 export const listModeratorStudentsQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(100).optional(),
+  limit: z.coerce.number().int().min(1).optional(),
   search: z.string().trim().min(1).max(100).optional()
 })
 

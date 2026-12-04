@@ -8,12 +8,11 @@ export interface CloudflareKvRestConfig {
   namespaceId: string
   apiToken: string
   timeoutMs: number
+  minTtlSeconds: number
   defaultTtlSeconds: number
 }
 
 export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>
-
-const CLOUDFLARE_KV_MIN_TTL_SECONDS = 60
 
 export class CloudflareKvRestCacheStore implements CacheStore {
   private readonly config: CloudflareKvRestConfig
@@ -60,7 +59,7 @@ export class CloudflareKvRestCacheStore implements CacheStore {
 
   async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
     const effectiveTtl = Math.max(
-      CLOUDFLARE_KV_MIN_TTL_SECONDS,
+      this.config.minTtlSeconds,
       ttlSeconds ?? this.config.defaultTtlSeconds
     )
 
@@ -98,10 +97,12 @@ export class CloudflareKvRestCacheStore implements CacheStore {
 export class CloudflareKvBindingCacheStore implements CacheStore {
   private readonly kv: KVNamespace
   private readonly defaultTtlSeconds: number
+  private readonly minTtlSeconds: number
 
-  constructor(kv: KVNamespace, defaultTtlSeconds: number) {
+  constructor(kv: KVNamespace, defaultTtlSeconds: number, minTtlSeconds: number) {
     this.kv = kv
     this.defaultTtlSeconds = defaultTtlSeconds
+    this.minTtlSeconds = minTtlSeconds
   }
 
   async get<T>(key: string): Promise<T | null> {
@@ -109,10 +110,7 @@ export class CloudflareKvBindingCacheStore implements CacheStore {
   }
 
   async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
-    const effectiveTtl = Math.max(
-      CLOUDFLARE_KV_MIN_TTL_SECONDS,
-      ttlSeconds ?? this.defaultTtlSeconds
-    )
+    const effectiveTtl = Math.max(this.minTtlSeconds, ttlSeconds ?? this.defaultTtlSeconds)
     await this.kv.put(key, JSON.stringify(value), {
       expirationTtl: effectiveTtl
     })
