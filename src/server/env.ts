@@ -43,10 +43,11 @@ export const serverEnvSchema = z
     USER_BULK_IMPORT_MAX_ROWS: z.coerce.number().int().positive(),
     GEMINI_API_KEY: z.string().min(1, 'GEMINI_API_KEY wajib diisi'),
     GEMINI_MODEL_ID: z.string().min(1, 'GEMINI_MODEL_ID wajib diisi'),
-    GEMINI_TEMPERATURE: z.coerce.number().min(0).max(2),
+    GEMINI_TEMPERATURE: z.coerce.number().min(0).max(1),
     GEMINI_TOP_P: z.coerce.number().gt(0).max(1),
     GEMINI_TIMEOUT_MS: z.coerce.number().int().positive(),
     LLM_MAX_CONCURRENCY: z.coerce.number().int().positive(),
+    LLM_RATE_LIMIT_COOLDOWN_SECONDS: z.coerce.number().int().positive(),
     CLOUDFLARE_AI_GATEWAY_URL: optionalUrlEnv,
     CLOUDFLARE_AI_GATEWAY_TOKEN: optionalStringEnv,
     CACHE_DRIVER: z.enum(['cloudflare-kv', 'memory']),
@@ -150,4 +151,25 @@ export function getEnv(): ServerEnv {
 
 export function resetServerEnvCache(): void {
   cachedServerEnv = null
+}
+
+const ALLOWED_LLM_SECRET_ENV_KEY_PATTERN = /^GEMINI_API_KEY(?:_[A-Z0-9_]{1,32})?$/
+
+export function isAllowedLlmApiKeyEnvName(envKey: string): boolean {
+  return ALLOWED_LLM_SECRET_ENV_KEY_PATTERN.test(envKey)
+}
+
+export function resolveLlmApiKeyFromEnv(envKey: string): string | null {
+  if (!isAllowedLlmApiKeyEnvName(envKey)) {
+    return null
+  }
+  if (envKey === 'GEMINI_API_KEY') {
+    return getEnv().GEMINI_API_KEY
+  }
+  const value = process.env[envKey]
+  if (typeof value !== 'string') {
+    return null
+  }
+  const trimmed = value.trim()
+  return trimmed.length > 0 ? trimmed : null
 }

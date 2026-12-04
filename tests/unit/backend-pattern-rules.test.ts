@@ -80,6 +80,8 @@ describe('backend pattern static rules', () => {
       "import 'server-only'\nimport { Pool } from '@neondatabase/serverless'\nexport const p = Pool"
     const unisolatedGenAi =
       "import 'server-only'\nimport { GoogleGenAI } from '@google/genai'\nexport const g = GoogleGenAI"
+    const unisolatedAiSdk =
+      "import 'server-only'\nimport { generateText } from 'ai'\nexport const fn = generateText"
 
     expect(
       checkBackendPatternRules('src/server/modules/chat/chat.service.ts', directEnv)
@@ -93,6 +95,9 @@ describe('backend pattern static rules', () => {
     ).toHaveLength(1)
     expect(
       checkBackendPatternRules('src/server/modules/chat/chat.service.ts', unisolatedGenAi)
+    ).toHaveLength(1)
+    expect(
+      checkBackendPatternRules('src/server/modules/chat/chat.service.ts', unisolatedAiSdk)
     ).toHaveLength(1)
   })
 })

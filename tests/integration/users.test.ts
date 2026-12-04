@@ -48,6 +48,7 @@ function stubUsersIntegrationEnv() {
   vi.stubEnv('GEMINI_TOP_P', '0.95')
   vi.stubEnv('GEMINI_TIMEOUT_MS', '20000')
   vi.stubEnv('LLM_MAX_CONCURRENCY', '15')
+  vi.stubEnv('LLM_RATE_LIMIT_COOLDOWN_SECONDS', '30')
   vi.stubEnv('CLOUDFLARE_AI_GATEWAY_URL', '')
   vi.stubEnv('CLOUDFLARE_AI_GATEWAY_TOKEN', '')
   vi.stubEnv('CACHE_DRIVER', 'memory')

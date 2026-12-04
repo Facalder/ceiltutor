@@ -101,8 +101,14 @@ export function resolveEffectiveConfigSet(
 
   for (let i = ordered.length - 1; i >= 0; i -= 1) {
     const extra = ordered[i]?.extraOverrides
-    if (extra) {
-      Object.assign(mergedExtra, extra)
+    if (!extra) {
+      continue
+    }
+    for (const [key, value] of Object.entries(extra)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') {
+        continue
+      }
+      mergedExtra[key] = value
     }
   }
 

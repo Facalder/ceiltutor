@@ -43,6 +43,7 @@ function stubAuthTestEnv() {
   vi.stubEnv('GEMINI_TOP_P', '0.95')
   vi.stubEnv('GEMINI_TIMEOUT_MS', '20000')
   vi.stubEnv('LLM_MAX_CONCURRENCY', '15')
+  vi.stubEnv('LLM_RATE_LIMIT_COOLDOWN_SECONDS', '30')
   vi.stubEnv('CLOUDFLARE_AI_GATEWAY_URL', '')
   vi.stubEnv('CLOUDFLARE_AI_GATEWAY_TOKEN', '')
   vi.stubEnv('CACHE_DRIVER', 'memory')
@@ -82,21 +83,14 @@ function buildMockAuthApp(loginRateLimitMax = 2) {
     }
   }
 
+  const authResult = (nim: string, token: string) => ({
+    payload: { ...sessionDto, user: { ...sessionDto.user, nim } },
+    setCookieHeaders: [`better-auth.session_token=${token}; Path=/; HttpOnly`]
+  })
+
   const fakeService: typeof authService = {
-    loginStudent: async (input) => ({
-      payload: {
-        ...sessionDto,
-        user: { ...sessionDto.user, nim: input.nim }
-      },
-      setCookieHeaders: ['better-auth.session_token=signed-student; Path=/; HttpOnly']
-    }),
-    activateStudentPin: async (input) => ({
-      payload: {
-        ...sessionDto,
-        user: { ...sessionDto.user, nim: input.nim }
-      },
-      setCookieHeaders: ['better-auth.session_token=signed-activated; Path=/; HttpOnly']
-    }),
+    loginStudent: async (input) => authResult(input.nim, 'signed-student'),
+    activateStudentPin: async (input) => authResult(input.nim, 'signed-activated'),
     loginStaff: async () => ({
       payload: {
         user: {
