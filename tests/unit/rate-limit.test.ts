@@ -44,6 +44,7 @@ function stubBaseEnv(overrides?: Record<string, string>) {
     GEMINI_TOP_P: '0.95',
     GEMINI_TIMEOUT_MS: '20000',
     LLM_MAX_CONCURRENCY: '15',
+    LLM_RATE_LIMIT_COOLDOWN_SECONDS: '30',
     CLOUDFLARE_AI_GATEWAY_URL: '',
     CLOUDFLARE_AI_GATEWAY_TOKEN: '',
     CACHE_DRIVER: 'memory',
@@ -133,12 +134,10 @@ describe('official Cloudflare Rate Limiting and AI Gateway config', () => {
     })
 
     const gemini = getGeminiExecutionConfig()
-    expect(gemini.clientOptions.httpOptions?.baseUrl).toBe(
+    expect(gemini.providerSettings.baseURL).toBe(
       'https://gateway.ai.cloudflare.com/v1/acc-1/ceiltutor-gw/google-ai-studio'
     )
-    expect(gemini.clientOptions.httpOptions?.headers?.['cf-aig-authorization']).toBe(
-      'Bearer cf-gw-secret'
-    )
+    expect(gemini.providerSettings.headers?.['cf-aig-authorization']).toBe('Bearer cf-gw-secret')
     expect(gemini.modelId).toBe('gemini-2.5-flash')
   })
 

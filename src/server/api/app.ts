@@ -9,6 +9,9 @@ import { securityHeadersMiddleware } from '@/server/api/middleware/security-head
 import type { AppEnv } from '@/server/api/types'
 import { attachOptionalSessionMiddleware } from '@/server/auth/session-guard'
 import { authController } from '@/server/modules/auth/auth.controller'
+import { configsController } from '@/server/modules/configs/configs.controller'
+import { llmConfigsController } from '@/server/modules/llm-configs/llm-configs.controller'
+import { promptsController } from '@/server/modules/prompts/prompts.controller'
 import { usersController } from '@/server/modules/users/users.controller'
 import { getPublicEnv, resolveApiBasePath } from '@/shared/env'
 
@@ -21,6 +24,15 @@ export interface CreateApiAppOptions {
   >
   usersRouteController?: ReturnType<
     typeof import('@/server/modules/users/users.controller').createUsersController
+  >
+  configsRouteController?: ReturnType<
+    typeof import('@/server/modules/configs/configs.controller').createConfigsController
+  >
+  promptsRouteController?: ReturnType<
+    typeof import('@/server/modules/prompts/prompts.controller').createPromptsController
+  >
+  llmConfigsRouteController?: ReturnType<
+    typeof import('@/server/modules/llm-configs/llm-configs.controller').createLlmConfigsController
   >
 }
 
@@ -68,6 +80,9 @@ export function createApiApp(options?: CreateApiAppOptions) {
     .route('/health', healthRoutes)
     .route('/auth', options?.authRouteController ?? authController)
     .route('/users', options?.usersRouteController ?? usersController)
+    .route('/configs', options?.configsRouteController ?? configsController)
+    .route('/prompts', options?.promptsRouteController ?? promptsController)
+    .route('/llm-configs', options?.llmConfigsRouteController ?? llmConfigsController)
 }
 
 export type AppType = ReturnType<typeof createApiApp>
