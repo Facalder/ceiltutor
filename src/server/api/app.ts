@@ -1,16 +1,32 @@
 import 'server-only'
-import { Hono } from 'hono'
+import { Hono, type MiddlewareHandler } from 'hono'
 import { healthRoutes } from '@/server/api/health'
 import { globalErrorHandler, notFoundHandler } from '@/server/api/middleware/error-handler'
 import { rateLimitMiddleware } from '@/server/api/middleware/rate-limit'
 import { requestLoggerMiddleware } from '@/server/api/middleware/request-logger'
 import { securityHeadersMiddleware } from '@/server/api/middleware/security-headers'
 import type { AppEnv } from '@/server/api/types'
+import { attachOptionalSessionMiddleware } from '@/server/auth/session-guard'
+import { authController } from '@/server/modules/auth/auth.controller'
 import { getPublicEnv, resolveApiBasePath } from '@/shared/env'
 
 export interface CreateApiAppOptions {
   enableRateLimit?: boolean
   rateLimitMax?: number
+  enableSessionResolution?: boolean
+  authRouteController?: ReturnType<
+    typeof import('@/server/modules/auth/auth.controller').createAuthController
+  >
+}
+
+const AUTH_LOGIN_ROUTE_SUFFIXES = [
+  '/auth/student/login',
+  '/auth/student/activate-pin',
+  '/auth/staff/login'
+]
+
+function isAuthLoginPath(basePath: string, path: string): boolean {
+  return AUTH_LOGIN_ROUTE_SUFFIXES.some((suffix) => path === `${basePath}${suffix}`)
 }
 
 export function createApiApp(options?: CreateApiAppOptions) {
@@ -20,20 +36,31 @@ export function createApiApp(options?: CreateApiAppOptions) {
   app.use('*', requestLoggerMiddleware)
   app.use('*', securityHeadersMiddleware)
 
+  if (options?.enableSessionResolution ?? true) {
+    app.use('*', attachOptionalSessionMiddleware)
+  }
+
   if (options?.enableRateLimit ?? true) {
-    app.use(
-      '*',
-      rateLimitMiddleware({
-        scope: 'api',
-        limit: options?.rateLimitMax
-      })
-    )
+    const apiRateLimiter = rateLimitMiddleware({
+      scope: 'api',
+      limit: options?.rateLimitMax
+    })
+    const scopedRateLimit: MiddlewareHandler<AppEnv> = async (c, next) => {
+      if (isAuthLoginPath(basePath, c.req.path)) {
+        await next()
+        return
+      }
+      return await apiRateLimiter(c, next)
+    }
+    app.use('*', scopedRateLimit)
   }
 
   app.notFound(notFoundHandler)
   app.onError(globalErrorHandler)
 
-  return app.route('/health', healthRoutes)
+  return app
+    .route('/health', healthRoutes)
+    .route('/auth', options?.authRouteController ?? authController)
 }
 
 export type AppType = ReturnType<typeof createApiApp>
