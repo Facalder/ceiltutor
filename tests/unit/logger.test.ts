@@ -29,6 +29,7 @@ function stubLoggerEnv(overrides?: Record<string, string>) {
     AUTH_PIN_LOCKOUT_SECONDS: '300',
     AUTH_LAST_SEEN_THROTTLE_SECONDS: '60',
     AUTH_LOGIN_RATE_LIMIT_PER_MIN: '20',
+    USER_BULK_IMPORT_MAX_ROWS: '100',
     GEMINI_API_KEY: 'test-key',
     GEMINI_MODEL_ID: 'gemini-2.5-flash',
     GEMINI_TEMPERATURE: '0.2',
@@ -78,6 +79,9 @@ describe('structured pino logger redaction', () => {
         accessGateCodeHash: 'hash-otp',
         newPin: '111222',
         currentPin: '333444',
+        tempPin: '555666',
+        initialPin: '777888',
+        initialPassword: 'staff-initial-password',
         customSecret: 'extra-root-secret',
         nested: {
           GEMINI_API_KEY: 'gemini-secret',
@@ -111,6 +115,9 @@ describe('structured pino logger redaction', () => {
     expect(logged.accessGateCodeHash).toBe('[MASKED]')
     expect(logged.newPin).toBe('[MASKED]')
     expect(logged.currentPin).toBe('[MASKED]')
+    expect(logged.tempPin).toBe('[MASKED]')
+    expect(logged.initialPin).toBe('[MASKED]')
+    expect(logged.initialPassword).toBe('[MASKED]')
     expect(logged.customSecret).toBe('[MASKED]')
     expect(logged.safeField).toBe('visible-value')
 

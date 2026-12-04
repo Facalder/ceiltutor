@@ -36,6 +36,7 @@ function stubTestEnv() {
   vi.stubEnv('AUTH_PIN_LOCKOUT_SECONDS', '300')
   vi.stubEnv('AUTH_LAST_SEEN_THROTTLE_SECONDS', '60')
   vi.stubEnv('AUTH_LOGIN_RATE_LIMIT_PER_MIN', '20')
+  vi.stubEnv('USER_BULK_IMPORT_MAX_ROWS', '100')
   vi.stubEnv('GEMINI_API_KEY', 'test-gemini-key')
   vi.stubEnv('GEMINI_MODEL_ID', 'gemini-2.5-flash')
   vi.stubEnv('GEMINI_TEMPERATURE', '0.2')
