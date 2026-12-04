@@ -42,6 +42,10 @@ const TEST_ENV_ENTRIES: Record<string, string> = {
   AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES: '2048',
   AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH: '64',
   USER_BULK_IMPORT_MAX_ROWS: '100',
+  LAB_OTP_LENGTH: '6',
+  LAB_OTP_DEFAULT_TTL_SECONDS: '900',
+  LAB_OTP_MIN_TTL_SECONDS: '60',
+  LAB_OTP_MAX_TTL_SECONDS: '14400',
   GEMINI_API_KEY: 'test-gemini-key',
   GEMINI_MODEL_ID: 'gemini-2.5-flash',
   GEMINI_TEMPERATURE: '0.2',
@@ -181,9 +185,7 @@ function buildConfigsTestApp() {
 
   const testAuthMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     const role = c.req.header('x-test-role') as UserRole | undefined
-    if (!role) {
-      throw new UnauthorizedError()
-    }
+    if (!role) throw new UnauthorizedError()
     c.set('userId', '99999999-9999-4999-8999-999999999999')
     c.set('userRole', role)
     await next()
@@ -208,7 +210,6 @@ describe('configs API integration routes', () => {
     resetServerEnvCache()
     resetLoggerCache()
   })
-
   afterEach(() => {
     vi.unstubAllEnvs()
     resetServerEnvCache()

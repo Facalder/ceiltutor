@@ -29,6 +29,8 @@ describe('server-only RBAC permissions', () => {
     expect(hasRolePermission('moderator', 'session_monitor:read')).toBe(true)
     expect(hasRolePermission('moderator', 'session_monitor:unlock_session')).toBe(true)
     expect(hasRolePermission('moderator', 'lab_session:generate_otp')).toBe(true)
+    expect(hasRolePermission('moderator', 'lab_session:manage_gate')).toBe(true)
+    expect(hasRolePermission('moderator', 'lab_session:manage')).toBe(false)
     expect(hasRolePermission('moderator', 'credential:reset_pin')).toBe(true)
     expect(hasRolePermission('moderator', 'rating:submit')).toBe(true)
 
@@ -44,6 +46,7 @@ describe('server-only RBAC permissions', () => {
     const adminPerms = getPermissionsForRole('admin')
     expect(adminPerms).toHaveLength(RBAC_PERMISSION_DEFINITIONS.length)
     expect(hasRolePermission('admin', 'config:freeze')).toBe(true)
+    expect(hasRolePermission('admin', 'lab_session:manage')).toBe(true)
     expect(hasRolePermission('admin', 'export:rq1_blind')).toBe(true)
     expect(hasRolePermission('admin', 'trash:restore')).toBe(true)
   })

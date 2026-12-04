@@ -1,0 +1,208 @@
+import type { MiddlewareHandler } from 'hono'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('server-only', () => ({}))
+
+import { createApiApp } from '@/server/api/app'
+import { UnauthorizedError } from '@/server/api/errors'
+import type { AppEnv } from '@/server/api/types'
+import { requirePermission } from '@/server/auth/session-guard'
+import { resetServerEnvCache } from '@/server/env'
+import { resetLoggerCache } from '@/server/logging/logger'
+import { createExportsController } from '@/server/modules/exports/exports.controller'
+import type { exportsService } from '@/server/modules/exports/exports.service'
+import type { ratingsConsensusService } from '@/server/modules/ratings/ratings.consensus.service'
+import { createRatingsController } from '@/server/modules/ratings/ratings.controller'
+import type { ratingsService } from '@/server/modules/ratings/ratings.service'
+import type { UserRole } from '@/shared/constants'
+
+const TEST_ENV: Record<string, string> = {
+  NODE_ENV: 'test',
+  APP_NAME: 'ceiltutor',
+  LOG_LEVEL: 'silent',
+  LOG_REDACT_CENSOR: '[REDACTED]',
+  LOG_REDACT_EXTRA_PATHS: '',
+  DATABASE_URL: 'postgresql://user:pass@ep-pooler.neon.tech/ceiltutor?sslmode=require',
+  DB_POOL_MAX: '10',
+  DB_POOL_IDLE_TIMEOUT_MS: '15000',
+  DB_POOL_CONNECTION_TIMEOUT_MS: '5000',
+  DB_STATEMENT_TIMEOUT_MS: '10000',
+  DB_DEFAULT_PAGE_LIMIT: '20',
+  DB_MAX_PAGE_LIMIT: '100',
+  DB_SLOW_QUERY_THRESHOLD_MS: '200',
+  DB_HEAVY_QUERY_MAX_CONCURRENCY: '2',
+  DB_HEAVY_QUERY_QUEUE_LIMIT: '10',
+  BETTER_AUTH_SECRET: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+  BETTER_AUTH_URL: 'http://localhost:3000',
+  AUTH_SESSION_TTL_SECONDS: '14400',
+  AUTH_PIN_MAX_FAILED_ATTEMPTS: '5',
+  AUTH_PIN_LOCKOUT_SECONDS: '300',
+  AUTH_LAST_SEEN_THROTTLE_SECONDS: '60',
+  AUTH_LOGIN_RATE_LIMIT_PER_MIN: '20',
+  AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES: '2048',
+  AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH: '64',
+  USER_BULK_IMPORT_MAX_ROWS: '100',
+  LAB_OTP_LENGTH: '6',
+  LAB_OTP_DEFAULT_TTL_SECONDS: '900',
+  LAB_OTP_MIN_TTL_SECONDS: '60',
+  LAB_OTP_MAX_TTL_SECONDS: '14400',
+  GEMINI_API_KEY: 'test-gemini-key',
+  GEMINI_MODEL_ID: 'gemini-2.5-flash',
+  GEMINI_TEMPERATURE: '0.2',
+  GEMINI_TOP_P: '0.95',
+  GEMINI_TIMEOUT_MS: '20000',
+  LLM_MAX_CONCURRENCY: '15',
+  LLM_RATE_LIMIT_COOLDOWN_SECONDS: '30',
+  CLOUDFLARE_AI_GATEWAY_URL: '',
+  CLOUDFLARE_AI_GATEWAY_TOKEN: '',
+  CACHE_DRIVER: 'memory',
+  CACHE_MIN_TTL_SECONDS: '60',
+  CACHE_DEFAULT_TTL_SECONDS: '300',
+  CLOUDFLARE_KV_API_BASE_URL: 'https://api.cloudflare.com/client/v4',
+  CLOUDFLARE_KV_TIMEOUT_MS: '3000',
+  RATE_LIMIT_DRIVER: 'memory',
+  RATE_LIMIT_WINDOW_SECONDS: '60',
+  RATE_LIMIT_STANDARD_HEADERS: 'draft-6',
+  TRUST_PROXY_HEADERS: 'false',
+  API_RATE_LIMIT_PER_MIN: '60',
+  AI_RATE_LIMIT_PER_MIN: '10',
+  SECURITY_HSTS_MAX_AGE: '31536000',
+  NEXT_PUBLIC_APP_URL: 'http://localhost:3000',
+  NEXT_PUBLIC_API_BASE_URL: '/api/v1',
+  NEXT_PUBLIC_API_TIMEOUT_MS: '25000',
+  NEXT_PUBLIC_QUERY_STALE_TIME_MS: '30000',
+  NEXT_PUBLIC_QUERY_RETRY_COUNT: '1',
+  NEXT_PUBLIC_MAX_STUDENT_MESSAGE_LENGTH: '4000'
+}
+
+const RECORD_ID = '33333333-3333-4333-8333-333333333333'
+
+function buildRatingsExportsApp() {
+  const fakeRatings: typeof ratingsService = {
+    listBlindQueue: async () => ({ items: [], nextCursor: null, hasMore: false, limit: 20 }),
+    submitBlindRating: async () => ({
+      id: RECORD_ID,
+      blindCode: 'BLD-101',
+      raterAlias: 'RATER-AAA',
+      label: 'exact_match',
+      createdAt: '2026-12-05T01:00:00.000Z'
+    })
+  }
+
+  const fakeConsensus: typeof ratingsConsensusService = {
+    listConflicts: async () => ({ items: [], nextCursor: null, hasMore: false, limit: 20 }),
+    resolveConsensus: async () => ({
+      id: RECORD_ID,
+      blindCode: 'BLD-101',
+      finalLabel: 'exact_match',
+      agreementStatus: 'consensus_resolved',
+      resolvedAt: '2026-12-05T02:00:00.000Z'
+    }),
+    computeCohensKappa: async () => ({
+      pairedTurnsCount: 10,
+      observedAgreement: 0.9,
+      expectedAgreement: 0.5,
+      kappa: 0.8,
+      meetsTarget: true,
+      targetThreshold: 0.75
+    })
+  }
+
+  const fakeExports: typeof exportsService = {
+    exportRq1Blind: async (_actor, query) =>
+      query.format === 'csv'
+        ? { format: 'csv', csv: 'blindCode,participantCode\nBLD-1,P-ABC' }
+        : {
+            format: 'json',
+            payload: {
+              totalRows: 0,
+              excludedFiltered: true,
+              exportedAt: '2026-12-05T02:00:00.000Z',
+              rows: []
+            }
+          },
+    exportRq2Tam: async (_actor, query) =>
+      query.format === 'csv'
+        ? { format: 'csv', csv: 'responseId,participantCode\nR-1,P-ABC' }
+        : {
+            format: 'json',
+            payload: {
+              totalRows: 0,
+              excludedFiltered: true,
+              exportedAt: '2026-12-05T02:00:00.000Z',
+              rows: []
+            }
+          }
+  }
+
+  const testAuthMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+    const role = c.req.header('x-test-role') as UserRole | undefined
+    if (!role) throw new UnauthorizedError()
+    c.set('userId', '99999999-9999-4999-8999-999999999999')
+    c.set('userRole', role)
+    await next()
+  }
+
+  return createApiApp({
+    enableRateLimit: false,
+    enableSessionResolution: false,
+    ratingsRouteController: createRatingsController({
+      service: fakeRatings,
+      consensusService: fakeConsensus,
+      requireAuthMiddleware: testAuthMiddleware,
+      requirePermissionMiddleware: requirePermission
+    }),
+    exportsRouteController: createExportsController({
+      service: fakeExports,
+      requireAuthMiddleware: testAuthMiddleware,
+      requirePermissionMiddleware: requirePermission
+    })
+  })
+}
+
+describe('ratings and exports API routes', () => {
+  beforeEach(() => {
+    for (const [k, v] of Object.entries(TEST_ENV)) vi.stubEnv(k, v)
+    resetServerEnvCache()
+    resetLoggerCache()
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+    resetServerEnvCache()
+    resetLoggerCache()
+  })
+
+  it('enforces RBAC, Zod validation, and CSV headers for ratings and exports', async () => {
+    const app = buildRatingsExportsApp()
+    const get = (role: UserRole, path: string) =>
+      app.request(path, { headers: { 'x-test-role': role } })
+
+    expect((await app.request('/api/v1/ratings/queue')).status).toBe(401)
+    expect((await get('moderator', '/api/v1/ratings/queue')).status).toBe(200)
+    expect((await get('student', '/api/v1/ratings/queue')).status).toBe(403)
+    expect((await get('moderator', '/api/v1/ratings/conflicts')).status).toBe(403)
+    expect((await get('admin', '/api/v1/ratings/kappa')).status).toBe(200)
+    expect((await get('moderator', '/api/v1/exports/rq1')).status).toBe(403)
+
+    const rq1Csv = await get('admin', '/api/v1/exports/rq1?format=csv')
+    expect(rq1Csv.status).toBe(200)
+    expect(rq1Csv.headers.get('content-type')).toContain('text/csv')
+    expect(rq1Csv.headers.get('content-disposition')).toContain('ceiltutor-rq1-blind.csv')
+
+    const rq2Csv = await get('admin', '/api/v1/exports/rq2?format=csv')
+    expect(rq2Csv.status).toBe(200)
+    expect(rq2Csv.headers.get('content-disposition')).toContain('ceiltutor-rq2-tam.csv')
+
+    const submitRes = await app.request('/api/v1/ratings/submit', {
+      method: 'POST',
+      headers: {
+        'x-test-role': 'moderator',
+        origin: 'http://localhost:3000',
+        'content-type': 'application/json'
+      },
+      body: JSON.stringify({ blindCode: RECORD_ID, label: 'exact_match' })
+    })
+    expect(submitRes.status).toBe(201)
+  })
+})

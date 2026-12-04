@@ -32,6 +32,10 @@ const validServerEnvInput = {
   AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES: '2048',
   AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH: '64',
   USER_BULK_IMPORT_MAX_ROWS: '100',
+  LAB_OTP_LENGTH: '6',
+  LAB_OTP_DEFAULT_TTL_SECONDS: '900',
+  LAB_OTP_MIN_TTL_SECONDS: '60',
+  LAB_OTP_MAX_TTL_SECONDS: '14400',
   GEMINI_API_KEY: 'test-gemini-key',
   GEMINI_MODEL_ID: 'gemini-2.5-flash',
   GEMINI_TEMPERATURE: '0.2',
@@ -85,6 +89,10 @@ describe('Zod environment validators', () => {
     expect(parsed.DB_HEAVY_QUERY_QUEUE_LIMIT).toBe(10)
     expect(parsed.AUTH_LOGIN_RATE_LIMIT_MAX_BODY_BYTES).toBe(2048)
     expect(parsed.AUTH_LOGIN_RATE_LIMIT_KEY_MAX_LENGTH).toBe(64)
+    expect(parsed.LAB_OTP_LENGTH).toBe(6)
+    expect(parsed.LAB_OTP_DEFAULT_TTL_SECONDS).toBe(900)
+    expect(parsed.LAB_OTP_MIN_TTL_SECONDS).toBe(60)
+    expect(parsed.LAB_OTP_MAX_TTL_SECONDS).toBe(14400)
     expect(parsed.CACHE_MIN_TTL_SECONDS).toBe(60)
     expect(parsed.CLOUDFLARE_AI_GATEWAY_URL).toBeUndefined()
   })
@@ -158,6 +166,19 @@ describe('Zod environment validators', () => {
         GEMINI_TEMPERATURE: '1.5'
       })
     ).toThrow(/GEMINI_TEMPERATURE/)
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        LAB_OTP_MIN_TTL_SECONDS: '600',
+        LAB_OTP_MAX_TTL_SECONDS: '300'
+      })
+    ).toThrow(/LAB_OTP_MIN_TTL_SECONDS/)
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        LAB_OTP_DEFAULT_TTL_SECONDS: '30'
+      })
+    ).toThrow(/LAB_OTP_DEFAULT_TTL_SECONDS/)
   })
 
   it('requires DIRECT_DATABASE_URL for migrations', () => {

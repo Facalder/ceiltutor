@@ -11,26 +11,11 @@ import {
   uniqueIndex,
   uuid
 } from 'drizzle-orm/pg-core'
+import type { SoftDeletableEntityType } from '@/shared/constants'
 import { softDeleteStatusEnum } from './enums'
 import { user } from './user'
 
-export type SoftDeletableEntityType =
-  | 'user'
-  | 'rbac_roles'
-  | 'rbac_permissions'
-  | 'problems'
-  | 'policy_configs'
-  | 'llm_configs'
-  | 'prompt_configs'
-  | 'consent_protocols'
-  | 'lab_sessions'
-  | 'config_bindings'
-  | 'tutor_sessions'
-  | 'blind_ratings'
-  | 'turn_consensus_ratings'
-  | 'tam_instruments'
-  | 'tam_questions'
-  | 'tam_responses'
+export type { SoftDeletableEntityType }
 
 export interface SoftDeleteCascadeItem {
   entityType: SoftDeletableEntityType

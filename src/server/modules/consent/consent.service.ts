@@ -1,0 +1,228 @@
+import 'server-only'
+import { ConflictError, ForbiddenError, isUniqueConstraintError } from '@/server/api/errors'
+import { assertRolePermission } from '@/server/auth/permissions'
+import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import type {
+  AdminConsentProtocolDto,
+  ConsentArchiveResultDto,
+  CreateConsentProtocolInput,
+  FreezeConsentProtocolInput,
+  ListConsentProtocolsQuery,
+  SoftDeleteConsentProtocolInput,
+  UpdateConsentProtocolInput
+} from '@/shared/consent'
+import {
+  type ConsentServiceDeps,
+  getDefaultConsentServiceDeps,
+  recordConsentAudit,
+  requireConsentProtocol
+} from './consent.helpers'
+import { toAdminConsentProtocolDto } from './consent.mapper'
+import type { ConsentActorContext } from './consent.types'
+
+export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
+  const deps: ConsentServiceDeps = {
+    ...getDefaultConsentServiceDeps(),
+    ...customDeps
+  }
+
+  return {
+    async listConsentProtocols(
+      actor: ConsentActorContext,
+      query: ListConsentProtocolsQuery
+    ): Promise<OffsetPageResult<AdminConsentProtocolDto>> {
+      assertRolePermission(actor.actorRole, 'config:manage')
+      const limit = deps.clampLimit(query.limit)
+      const { rows, total } = await deps.repository.listProtocolsPaginated(
+        {
+          page: query.page,
+          limit,
+          search: query.search,
+          isActive: query.isActive,
+          isFrozen: query.isFrozen,
+          includeDeleted: query.includeDeleted
+        },
+        undefined,
+        actor.requestId ?? undefined
+      )
+      return buildOffsetPage(rows.map(toAdminConsentProtocolDto), query.page, limit, total)
+    },
+
+    async getConsentProtocolById(
+      actor: ConsentActorContext,
+      protocolId: string
+    ): Promise<AdminConsentProtocolDto> {
+      assertRolePermission(actor.actorRole, 'config:manage')
+      return toAdminConsentProtocolDto(
+        await requireConsentProtocol(deps, protocolId, actor.requestId)
+      )
+    },
+
+    async createConsentProtocol(
+      actor: ConsentActorContext,
+      input: CreateConsentProtocolInput
+    ): Promise<AdminConsentProtocolDto> {
+      assertRolePermission(actor.actorRole, 'config:manage')
+      const duplicate = await deps.repository.findProtocolByVersion(
+        input.version,
+        undefined,
+        actor.requestId ?? undefined
+      )
+      if (duplicate) {
+        throw new ConflictError(`Versi protokol consent "${input.version}" sudah terdaftar`)
+      }
+
+      try {
+        const created = await deps.runInTransaction(async (tx) => {
+          const inserted = await deps.repository.insertProtocol(
+            {
+              ...input,
+              createdBy: actor.actorId,
+              updatedBy: actor.actorId
+            },
+            tx,
+            actor.requestId ?? undefined
+          )
+          await recordConsentAudit(deps, tx, actor, {
+            action: 'consent_protocols.created',
+            entityId: inserted.id,
+            beforeState: null,
+            afterState: { version: inserted.version, isActive: inserted.isActive }
+          })
+          return inserted
+        })
+
+        return toAdminConsentProtocolDto(created)
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          throw new ConflictError(`Versi protokol consent "${input.version}" sudah terdaftar`)
+        }
+        throw error
+      }
+    },
+
+    async updateConsentProtocol(
+      actor: ConsentActorContext,
+      protocolId: string,
+      input: UpdateConsentProtocolInput
+    ): Promise<AdminConsentProtocolDto> {
+      assertRolePermission(actor.actorRole, 'config:manage')
+      const existing = await requireConsentProtocol(deps, protocolId, actor.requestId)
+      if (existing.isFrozen) {
+        throw new ForbiddenError('Protokol informed consent sudah dibekukan dan tidak dapat diubah')
+      }
+
+      if (input.version && input.version !== existing.version) {
+        const duplicate = await deps.repository.findProtocolByVersion(
+          input.version,
+          undefined,
+          actor.requestId ?? undefined
+        )
+        if (duplicate && duplicate.id !== existing.id) {
+          throw new ConflictError(`Versi protokol consent "${input.version}" sudah terdaftar`)
+        }
+      }
+
+      try {
+        const updated = await deps.runInTransaction(async (tx) => {
+          const saved = await deps.repository.updateProtocol(
+            existing.id,
+            { ...input, updatedBy: actor.actorId },
+            tx,
+            actor.requestId ?? undefined
+          )
+          if (!saved) {
+            throw new ConflictError('Protokol informed consent tidak tersedia atau sudah dibekukan')
+          }
+          await recordConsentAudit(deps, tx, actor, {
+            action: 'consent_protocols.updated',
+            entityId: saved.id,
+            beforeState: { version: existing.version, isActive: existing.isActive },
+            afterState: { version: saved.version, isActive: saved.isActive }
+          })
+          return saved
+        })
+
+        return toAdminConsentProtocolDto(updated)
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          throw new ConflictError('Versi protokol consent sudah terdaftar')
+        }
+        throw error
+      }
+    },
+
+    async freezeConsentProtocol(
+      actor: ConsentActorContext,
+      protocolId: string,
+      input: FreezeConsentProtocolInput
+    ): Promise<AdminConsentProtocolDto> {
+      assertRolePermission(actor.actorRole, 'config:freeze')
+      const existing = await requireConsentProtocol(deps, protocolId, actor.requestId)
+      if (existing.isFrozen) {
+        throw new ConflictError('Protokol informed consent sudah dibekukan sebelumnya')
+      }
+
+      const now = deps.now()
+      const frozen = await deps.runInTransaction(async (tx) => {
+        const saved = await deps.repository.freezeProtocol(
+          existing.id,
+          now,
+          actor.actorId,
+          tx,
+          actor.requestId ?? undefined
+        )
+        if (!saved) {
+          throw new ConflictError('Protokol informed consent sudah dibekukan atau tidak tersedia')
+        }
+        await recordConsentAudit(deps, tx, actor, {
+          action: 'consent_protocols.frozen',
+          entityId: saved.id,
+          beforeState: { isFrozen: false },
+          afterState: { isFrozen: true, frozenAt: now.toISOString() },
+          reason: input.reason ?? null
+        })
+        return saved
+      })
+
+      return toAdminConsentProtocolDto(frozen)
+    },
+
+    async softDeleteConsentProtocol(
+      actor: ConsentActorContext,
+      protocolId: string,
+      input: SoftDeleteConsentProtocolInput
+    ): Promise<ConsentArchiveResultDto> {
+      assertRolePermission(actor.actorRole, 'trash:manage')
+      assertRolePermission(actor.actorRole, 'config:manage')
+      const existing = await requireConsentProtocol(deps, protocolId, actor.requestId)
+      if (existing.isFrozen) {
+        throw new ForbiddenError(
+          'Protokol informed consent yang sudah dibekukan tidak dapat dihapus'
+        )
+      }
+
+      const archived = await deps.runInTransaction(
+        async (tx) =>
+          await deps.repository.softDeleteProtocol(
+            {
+              recordId: existing.id,
+              actorId: actor.actorId,
+              actorRole: actor.actorRole,
+              reason: input.reason,
+              requestId: actor.requestId ?? undefined
+            },
+            tx
+          )
+      )
+
+      return {
+        id: existing.id,
+        archiveId: archived.archiveId,
+        timestamp: archived.deletedAt.toISOString()
+      }
+    }
+  }
+}
+
+export const consentService = createConsentService()
