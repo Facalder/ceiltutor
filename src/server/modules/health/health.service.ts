@@ -1,5 +1,6 @@
 import 'server-only'
 import { getCacheStore } from '@/server/cache'
+import { getEnv } from '@/server/env'
 import { healthRepository } from './health.repository'
 
 export interface HealthReadinessResult {
@@ -18,13 +19,73 @@ export interface HealthServiceDeps {
   now: () => Date
 }
 
+interface ProbeMemoState {
+  ok: boolean
+  errorMessage?: string
+  expiresAtMs: number
+}
+
+export function createCoalescedCacheProbe(
+  probeFn: () => Promise<void>,
+  getTtlMs: () => number,
+  now: () => Date = () => new Date()
+): () => Promise<void> {
+  let inflight: Promise<void> | null = null
+  let memo: ProbeMemoState | null = null
+
+  return async () => {
+    const ttlMs = getTtlMs()
+    const currentMs = now().getTime()
+    if (ttlMs > 0 && memo && currentMs < memo.expiresAtMs) {
+      if (!memo.ok) {
+        throw new Error(memo.errorMessage ?? 'Cache probe failed')
+      }
+      return
+    }
+
+    if (inflight) {
+      return await inflight
+    }
+
+    inflight = (async () => {
+      try {
+        await probeFn()
+        if (ttlMs > 0) {
+          memo = { ok: true, expiresAtMs: now().getTime() + ttlMs }
+        }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Cache probe failed'
+        if (ttlMs > 0) {
+          memo = {
+            ok: false,
+            errorMessage: message,
+            expiresAtMs: now().getTime() + Math.min(ttlMs, 5000)
+          }
+        }
+        throw error
+      } finally {
+        inflight = null
+      }
+    })()
+
+    return await inflight
+  }
+}
+
 function getDefaultHealthDeps(): HealthServiceDeps {
-  return {
-    pingDatabase: (requestId) => healthRepository.pingDatabase(undefined, requestId),
-    probeCache: async () => {
+  const now = () => new Date()
+  const probeCache = createCoalescedCacheProbe(
+    async () => {
       await getCacheStore().get('health:ready:probe')
     },
-    now: () => new Date()
+    () => getEnv().HEALTH_CACHE_PROBE_TTL_MS,
+    now
+  )
+
+  return {
+    pingDatabase: (requestId) => healthRepository.pingDatabase(undefined, requestId),
+    probeCache,
+    now
   }
 }
 

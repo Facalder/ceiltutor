@@ -1,10 +1,5 @@
 import 'server-only'
-import {
-  ConflictError,
-  ForbiddenError,
-  isUniqueConstraintError,
-  NotFoundError
-} from '@/server/api/errors'
+import { ConflictError, ForbiddenError, isUniqueConstraintError } from '@/server/api/errors'
 import { assertRolePermission } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
@@ -21,11 +16,14 @@ import type {
 import {
   assertStudentHasAcceptedConsentForProblems,
   getDefaultProblemsServiceDeps,
+  getStudentProblemByIdCached,
+  invalidateProblemsStudentCache,
+  listStudentProblemsCached,
   type ProblemsServiceDeps,
   recordProblemAudit,
   requireProblemRecord
 } from './problems.helpers'
-import { toAdminProblemDto, toStudentProblemDto } from './problems.mapper'
+import { toAdminProblemDto } from './problems.mapper'
 import type { ProblemActorContext } from './problems.types'
 
 export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>) {
@@ -43,20 +41,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
       await assertStudentHasAcceptedConsentForProblems(deps, actor)
 
       const limit = deps.clampLimit(query.limit)
-      const { rows, total } = await deps.repository.listProblemsPaginated(
-        {
-          page: query.page,
-          limit,
-          language: query.language,
-          meetingNumber: query.meetingNumber,
-          isActive: true,
-          includeDeleted: false
-        },
-        undefined,
-        actor.requestId ?? undefined
-      )
-
-      return buildOffsetPage(rows.map(toStudentProblemDto), query.page, limit, total)
+      return await listStudentProblemsCached(deps, query, limit, actor.requestId)
     },
 
     async getStudentProblemById(
@@ -66,11 +51,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
       assertRolePermission(actor.actorRole, 'problem:read')
       await assertStudentHasAcceptedConsentForProblems(deps, actor)
 
-      const found = await requireProblemRecord(deps, problemId, actor.requestId)
-      if (!found.isActive) {
-        throw new NotFoundError('Paket soal tidak ditemukan')
-      }
-      return toStudentProblemDto(found)
+      return await getStudentProblemByIdCached(deps, problemId, actor.requestId)
     },
 
     async listProblems(
@@ -143,6 +124,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
           return inserted
         })
 
+        await invalidateProblemsStudentCache(deps)
         return toAdminProblemDto(created)
       } catch (error) {
         if (isUniqueConstraintError(error)) {
@@ -208,6 +190,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
           return saved
         })
 
+        await invalidateProblemsStudentCache(deps)
         return toAdminProblemDto(updated)
       } catch (error) {
         if (isUniqueConstraintError(error)) {
@@ -250,6 +233,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
         return saved
       })
 
+      await invalidateProblemsStudentCache(deps)
       return toAdminProblemDto(frozen)
     },
 
@@ -279,6 +263,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
           )
       )
 
+      await invalidateProblemsStudentCache(deps)
       return {
         id: existing.id,
         archiveId: archived.archiveId,

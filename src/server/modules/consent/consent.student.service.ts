@@ -12,7 +12,6 @@ import {
   getDefaultConsentServiceDeps,
   resolveStudentEffectiveConsentContext
 } from './consent.helpers'
-import { toStudentConsentProtocolDto } from './consent.mapper'
 import type { ConsentActorContext } from './consent.types'
 
 export function createConsentStudentService(customDeps?: Partial<ConsentServiceDeps>) {
@@ -49,7 +48,7 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
       }
 
       return {
-        protocol: toStudentConsentProtocolDto(protocol),
+        protocol,
         hasAccepted: Boolean(existingRecord?.accepted),
         acceptedAt: existingRecord ? existingRecord.consentedAt.toISOString() : null
       }

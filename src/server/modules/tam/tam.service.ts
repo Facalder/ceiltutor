@@ -16,6 +16,7 @@ import type {
 } from '@/shared/tam'
 import {
   getDefaultTamServiceDeps,
+  invalidateTamInstrumentCache,
   loadQuestionsMapByInstrumentIds,
   recordTamAudit,
   requireTamInstrument,
@@ -130,6 +131,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
           return { instrument, questions }
         })
 
+        await invalidateTamInstrumentCache(deps)
         return toAdminTamInstrumentDto(result.instrument, result.questions)
       } catch (error) {
         if (isUniqueConstraintError(error)) {
@@ -225,6 +227,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
           return { instrument: saved, questions: nextQuestions }
         })
 
+        await invalidateTamInstrumentCache(deps)
         return toAdminTamInstrumentDto(updated.instrument, updated.questions)
       } catch (error) {
         if (isUniqueConstraintError(error)) {

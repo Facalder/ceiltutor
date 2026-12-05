@@ -6,7 +6,7 @@ import { getEnv } from '@/server/env'
 import { activityEventsService } from '@/server/modules/activity-events/activity-events.service'
 import { configsBindingsService } from '@/server/modules/configs/configs.bindings.service'
 import { consentStudentService } from '@/server/modules/consent/consent.student.service'
-import { promptsRepository } from '@/server/modules/prompts/prompts.repository'
+import { promptsRuntimeLookup } from '@/server/modules/prompts/prompts.helpers'
 import type { EffectivePolicyResolutionDto } from '@/shared/configs'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
 import { tutorSessionsRepository } from './tutor-sessions.repository'
@@ -49,20 +49,15 @@ async function defaultResolvePromptConfigId(
   requestId: string | null
 ): Promise<string> {
   if (preferredPromptId) {
-    const bound = await promptsRepository.findPromptConfigById(
+    const bound = await promptsRuntimeLookup.findPromptConfigByIdCached(
       preferredPromptId,
-      false,
-      undefined,
-      requestId ?? undefined
+      requestId
     )
     if (bound && bound.isActive) {
       return bound.id
     }
   }
-  const fallback = await promptsRepository.findActiveDefaultPromptConfig(
-    undefined,
-    requestId ?? undefined
-  )
+  const fallback = await promptsRuntimeLookup.findActiveDefaultPromptConfigCached(requestId)
   if (!fallback) {
     throw new NotFoundError('Belum ada konfigurasi prompt aktif yang tersedia')
   }

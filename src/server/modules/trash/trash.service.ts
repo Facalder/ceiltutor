@@ -1,6 +1,11 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
 import { assertRolePermission } from '@/server/auth/permissions'
+import {
+  defaultVersionedCacheOps,
+  invalidateCacheForRestoredEntity,
+  type VersionedCacheOps
+} from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
 import {
   buildCursorPage,
@@ -55,6 +60,7 @@ export interface TrashServiceDeps {
   clampLimit: (requestedLimit?: number) => number
   getMaxBatchLimit: () => number
   now: () => Date
+  cacheOps?: VersionedCacheOps
 }
 
 function getDefaultDeps(): TrashServiceDeps {
@@ -63,7 +69,8 @@ function getDefaultDeps(): TrashServiceDeps {
     runInTransaction: (fn) => getDb().transaction(fn),
     clampLimit: clampPageLimit,
     getMaxBatchLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
-    now: () => new Date()
+    now: () => new Date(),
+    cacheOps: defaultVersionedCacheOps
   }
 }
 
@@ -125,7 +132,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
     ): Promise<TrashRestoreResultDto> {
       assertRolePermission(actor.actorRole, 'trash:restore')
       try {
-        return await deps.runInTransaction(async (tx) => {
+        const result = await deps.runInTransaction(async (tx) => {
           const archive = await deps.repository.findArchiveById(
             archiveId,
             tx,
@@ -163,6 +170,9 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
             restoredCascadeCount: restored.restoredCascadeCount
           }
         })
+
+        await invalidateCacheForRestoredEntity(result.entityType, deps.cacheOps)
+        return result
       } catch (error) {
         if (isUniqueConstraintError(error)) {
           throw new ConflictError(

@@ -1,10 +1,19 @@
 import 'server-only'
 import { ForbiddenError, NotFoundError } from '@/server/api/errors'
+import {
+  bumpVersionedCacheToken,
+  CACHE_VERSION_KEYS,
+  defaultVersionedCacheOps,
+  readThroughVersionedCache,
+  type VersionedCacheOps
+} from '@/server/cache/versioned'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { activityEventsService } from '@/server/modules/activity-events/activity-events.service'
 import { configsBindingsService } from '@/server/modules/configs/configs.bindings.service'
+import type { StudentConsentProtocolDto } from '@/shared/consent'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
+import { toStudentConsentProtocolDto } from './consent.mapper'
 import { consentRecordsRepository } from './consent.records.repository'
 import { consentRepository } from './consent.repository'
 import type { ConsentActorContext, ConsentProtocolRowRecord } from './consent.types'
@@ -31,6 +40,7 @@ export interface ConsentServiceDeps {
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
+  cacheOps?: VersionedCacheOps
 }
 
 async function defaultResolveEffectiveConsentProtocolId(context: {
@@ -64,8 +74,15 @@ export function getDefaultConsentServiceDeps(): ConsentServiceDeps {
       activityEventsService.recordSystemActivityEvent(params, executor),
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
-    clampLimit: clampPageLimit
+    clampLimit: clampPageLimit,
+    cacheOps: defaultVersionedCacheOps
   }
+}
+
+export async function invalidateConsentProtocolCache(
+  deps: Pick<ConsentServiceDeps, 'cacheOps'>
+): Promise<void> {
+  await bumpVersionedCacheToken(CACHE_VERSION_KEYS.consentProtocol, deps.cacheOps)
 }
 
 export async function requireConsentProtocol(
@@ -92,7 +109,7 @@ export async function resolveStudentEffectiveConsentContext(
     labSessionId: string | null
     requestId: string | null
   }
-): Promise<{ experimentGroup: ExperimentGroup; protocol: ConsentProtocolRowRecord }> {
+): Promise<{ experimentGroup: ExperimentGroup; protocol: StudentConsentProtocolDto }> {
   const experimentGroup = await deps.recordsRepository.findUserExperimentGroup(
     params.userId,
     undefined,
@@ -108,21 +125,36 @@ export async function resolveStudentEffectiveConsentContext(
     requestId: params.requestId
   })
 
-  const boundProtocol = boundProtocolId
-    ? await deps.repository.findProtocolById(
-        boundProtocolId,
-        false,
-        undefined,
-        params.requestId ?? undefined
-      )
-    : null
+  const protocol = await readThroughVersionedCache<StudentConsentProtocolDto>({
+    versionKey: CACHE_VERSION_KEYS.consentProtocol,
+    buildKey: (version) => `consent:protocol:${version}:student:${boundProtocolId ?? 'default'}`,
+    ops: deps.cacheOps,
+    loader: async () => {
+      const boundProtocol = boundProtocolId
+        ? await deps.repository.findProtocolById(
+            boundProtocolId,
+            false,
+            undefined,
+            params.requestId ?? undefined
+          )
+        : null
 
-  const protocol =
-    boundProtocol && boundProtocol.isActive
-      ? boundProtocol
-      : await deps.repository.findActiveDefaultProtocol(undefined, params.requestId ?? undefined)
+      const resolved =
+        boundProtocol && boundProtocol.isActive
+          ? boundProtocol
+          : await deps.repository.findActiveDefaultProtocol(
+              undefined,
+              params.requestId ?? undefined
+            )
 
-  if (!protocol || !protocol.isActive) {
+      if (!resolved || !resolved.isActive) {
+        return null
+      }
+      return toStudentConsentProtocolDto(resolved)
+    }
+  })
+
+  if (!protocol) {
     throw new NotFoundError('Protokol informed consent aktif belum tersedia')
   }
 

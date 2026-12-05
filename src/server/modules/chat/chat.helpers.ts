@@ -10,7 +10,7 @@ import { configsBindingsService } from '@/server/modules/configs/configs.binding
 import { configsPolicyRepository } from '@/server/modules/configs/configs.policy.repository'
 import { llmConfigsPoolService } from '@/server/modules/llm-configs/llm-configs.pool.service'
 import type { LlmConfigRowRecord } from '@/server/modules/llm-configs/llm-configs.types'
-import { promptsRepository } from '@/server/modules/prompts/prompts.repository'
+import { promptsRuntimeLookup } from '@/server/modules/prompts/prompts.helpers'
 import type { PolicyConfigInput } from '@/server/policy'
 import type { EffectivePolicyResolutionDto } from '@/shared/configs'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
@@ -65,10 +65,9 @@ export function getDefaultChatServiceDeps(): ChatServiceDeps {
       configsBindingsService.resolveEffectivePolicy(ctx, reqId),
     findPolicyConfigById: (id, reqId) =>
       configsPolicyRepository.findPolicyConfigById(id, false, undefined, reqId ?? undefined),
-    findPromptConfigById: (id, reqId) =>
-      promptsRepository.findPromptConfigById(id, false, undefined, reqId ?? undefined),
+    findPromptConfigById: (id, reqId) => promptsRuntimeLookup.findPromptConfigByIdCached(id, reqId),
     findActiveDefaultPromptConfig: (reqId) =>
-      promptsRepository.findActiveDefaultPromptConfig(undefined, reqId ?? undefined),
+      promptsRuntimeLookup.findActiveDefaultPromptConfigCached(reqId),
     resolveLlmPoolCandidates: (preferredId, reqId) =>
       llmConfigsPoolService.resolveLlmPoolCandidates(preferredId, reqId),
     recordCallAttempt: (params, reqId) => llmConfigsPoolService.recordCallAttempt(params, reqId),
