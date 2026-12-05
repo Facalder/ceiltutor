@@ -1,7 +1,18 @@
 import 'server-only'
 import { randomUUID } from 'node:crypto'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
-import { getCachedJson, setCachedJson } from '@/server/cache'
+import {
+  deleteCachedKeyStrict,
+  getCachedJson,
+  setCachedJson,
+  setCachedJsonStrict
+} from '@/server/cache'
+import {
+  bumpVersionedCacheToken,
+  CACHE_VERSION_KEYS,
+  getVersionedCacheToken,
+  resolveDefaultVersionTtlSeconds
+} from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
@@ -10,7 +21,7 @@ import { type BindingReferenceKind, configsBindingsRepository } from './configs.
 import { configsPolicyRepository } from './configs.policy.repository'
 import type { ConfigActorContext } from './configs.types'
 
-const CONFIG_RESOLUTION_VERSION_KEY = 'configs:policy:resolution:version'
+const CONFIG_RESOLUTION_VERSION_KEY = CACHE_VERSION_KEYS.configsPolicy
 
 export interface ConfigsServiceDeps {
   policyRepository: typeof configsPolicyRepository
@@ -21,6 +32,9 @@ export interface ConfigsServiceDeps {
   getMaxPageLimit: () => number
   getCache: <T>(key: string) => Promise<T | null>
   setCache: <T>(key: string, value: T, ttlSeconds?: number) => Promise<void>
+  setCacheStrict?: <T>(key: string, value: T, ttlSeconds?: number) => Promise<void>
+  deleteCacheStrict?: (key: string) => Promise<void>
+  getVersionTtlSeconds?: () => number
   newVersionToken: () => string
 }
 
@@ -34,6 +48,9 @@ export function getDefaultConfigsServiceDeps(): ConfigsServiceDeps {
     getMaxPageLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
     getCache: (key) => getCachedJson(key),
     setCache: (key, value, ttl) => setCachedJson(key, value, ttl),
+    setCacheStrict: (key, value, ttl) => setCachedJsonStrict(key, value, ttl),
+    deleteCacheStrict: (key) => deleteCachedKeyStrict(key),
+    getVersionTtlSeconds: resolveDefaultVersionTtlSeconds,
     newVersionToken: () => randomUUID()
   }
 }
@@ -119,17 +136,11 @@ export async function validateBindingCrossReferences(
 }
 
 export async function getResolutionCacheVersion(deps: ConfigsServiceDeps): Promise<string> {
-  const existing = await deps.getCache<string>(CONFIG_RESOLUTION_VERSION_KEY)
-  if (existing) {
-    return existing
-  }
-  const initial = deps.newVersionToken()
-  await deps.setCache(CONFIG_RESOLUTION_VERSION_KEY, initial)
-  return initial
+  return await getVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps)
 }
 
 export async function bumpResolutionCacheVersion(deps: ConfigsServiceDeps): Promise<void> {
-  await deps.setCache(CONFIG_RESOLUTION_VERSION_KEY, deps.newVersionToken())
+  await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps)
 }
 
 export function buildPolicyResolutionCacheKey(

@@ -1,5 +1,6 @@
 import 'server-only'
 import type { KVNamespace } from '@cloudflare/workers-types'
+import { assertValidCacheKey, parseSafeCachedJson } from '@/server/cache/sanitize'
 import type { CacheStore } from '@/server/cache/types'
 
 export interface CloudflareKvRestConfig {
@@ -24,6 +25,7 @@ export class CloudflareKvRestCacheStore implements CacheStore {
   }
 
   private buildValueUrl(key: string): string {
+    assertValidCacheKey(key)
     const base = this.config.apiBaseUrl.replace(/\/+$/, '')
     return `${base}/accounts/${this.config.accountId}/storage/kv/namespaces/${this.config.namespaceId}/values/${encodeURIComponent(key)}`
   }
@@ -54,7 +56,7 @@ export class CloudflareKvRestCacheStore implements CacheStore {
       return null
     }
 
-    return JSON.parse(raw) as T
+    return parseSafeCachedJson<T>(raw)
   }
 
   async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
@@ -106,10 +108,16 @@ export class CloudflareKvBindingCacheStore implements CacheStore {
   }
 
   async get<T>(key: string): Promise<T | null> {
-    return await this.kv.get<T>(key, 'json')
+    assertValidCacheKey(key)
+    const raw = await this.kv.get(key, 'text')
+    if (!raw) {
+      return null
+    }
+    return parseSafeCachedJson<T>(raw)
   }
 
   async set<T>(key: string, value: T, ttlSeconds?: number): Promise<void> {
+    assertValidCacheKey(key)
     const effectiveTtl = Math.max(this.minTtlSeconds, ttlSeconds ?? this.defaultTtlSeconds)
     await this.kv.put(key, JSON.stringify(value), {
       expirationTtl: effectiveTtl
@@ -117,6 +125,7 @@ export class CloudflareKvBindingCacheStore implements CacheStore {
   }
 
   async delete(key: string): Promise<void> {
+    assertValidCacheKey(key)
     await this.kv.delete(key)
   }
 }

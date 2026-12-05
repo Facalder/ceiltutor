@@ -55,8 +55,11 @@ export const serverEnvSchema = z
     CLOUDFLARE_AI_GATEWAY_URL: optionalUrlEnv,
     CLOUDFLARE_AI_GATEWAY_TOKEN: optionalStringEnv,
     CACHE_DRIVER: z.enum(['cloudflare-kv', 'memory']),
+    CACHE_KEY_PREFIX: optionalStringEnv,
     CACHE_MIN_TTL_SECONDS: z.coerce.number().int().positive(),
     CACHE_DEFAULT_TTL_SECONDS: z.coerce.number().int().positive(),
+    CACHE_VERSION_TTL_SECONDS: z.coerce.number().int().positive().default(86400),
+    HEALTH_CACHE_PROBE_TTL_MS: z.coerce.number().int().nonnegative().default(15000),
     CLOUDFLARE_KV_API_BASE_URL: z.string().url('CLOUDFLARE_KV_API_BASE_URL harus berupa URL valid'),
     CLOUDFLARE_KV_TIMEOUT_MS: z.coerce.number().int().positive(),
     CLOUDFLARE_ACCOUNT_ID: optionalStringEnv,
@@ -92,6 +95,14 @@ export const serverEnvSchema = z
         code: 'custom',
         path: ['CACHE_DEFAULT_TTL_SECONDS'],
         message: 'CACHE_DEFAULT_TTL_SECONDS tidak boleh lebih kecil dari CACHE_MIN_TTL_SECONDS'
+      })
+    }
+
+    if (data.CACHE_VERSION_TTL_SECONDS < data.CACHE_DEFAULT_TTL_SECONDS) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['CACHE_VERSION_TTL_SECONDS'],
+        message: 'CACHE_VERSION_TTL_SECONDS tidak boleh lebih kecil dari CACHE_DEFAULT_TTL_SECONDS'
       })
     }
 
