@@ -4,6 +4,11 @@ vi.mock('server-only', () => ({}))
 
 import { CloudflareKvRestCacheStore } from '@/server/cache/cloudflare-kv'
 import { MemoryCacheStore } from '@/server/cache/memory'
+import {
+  assertValidCacheKey,
+  parseSafeCachedJson,
+  PrefixedCacheStore
+} from '@/server/cache/sanitize'
 
 describe('cache stores', () => {
   it('stores, reads, expires, and deletes JSON entries in MemoryCacheStore', async () => {
@@ -70,5 +75,28 @@ describe('cache stores', () => {
 
     await store.delete('problem:p1')
     expect(await store.get('problem:p1')).toBeNull()
+  })
+
+  it('rejects malformed keys, strips prototype pollution keys, and isolates prefixed namespaces', async () => {
+    expect(() => assertValidCacheKey('')).toThrow()
+    expect(() => assertValidCacheKey('bad\nkey')).toThrow()
+    expect(() => assertValidCacheKey('k'.repeat(513))).toThrow()
+
+    const parsed = parseSafeCachedJson<Record<string, unknown>>(
+      '{"safe":1,"__proto__":{"polluted":true},"constructor":{"x":1},"prototype":{"y":2}}'
+    )
+    expect(parsed.safe).toBe(1)
+    expect(Object.prototype.hasOwnProperty.call(parsed, '__proto__')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(parsed, 'constructor')).toBe(false)
+    expect(Object.prototype.hasOwnProperty.call(parsed, 'prototype')).toBe(false)
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+
+    const sharedBacking = new MemoryCacheStore(60)
+    const devStore = new PrefixedCacheStore(sharedBacking, 'ceiltutor:development')
+    const prodStore = new PrefixedCacheStore(sharedBacking, 'ceiltutor:production')
+    await devStore.set('prompts:config:version', 'v-dev')
+    await prodStore.set('prompts:config:version', 'v-prod')
+    expect(await devStore.get<string>('prompts:config:version')).toBe('v-dev')
+    expect(await prodStore.get<string>('prompts:config:version')).toBe('v-prod')
   })
 })
