@@ -9,6 +9,7 @@ import { assertRolePermission } from '@/server/auth/permissions'
 import type {
   StudentActiveTamDto,
   SubmitTamResponseInput,
+  TamQuestionDto,
   TamSubmissionResultDto
 } from '@/shared/tam'
 import {
@@ -16,11 +17,10 @@ import {
   resolveStudentEffectiveTamContext,
   type TamServiceDeps
 } from './tam.helpers'
-import { toStudentTamInstrumentDto } from './tam.mapper'
-import type { TamActorContext, TamQuestionRowRecord } from './tam.types'
+import type { TamActorContext } from './tam.types'
 
 function validateTamSubmissionAnswers(params: {
-  questions: readonly TamQuestionRowRecord[]
+  questions: readonly Pick<TamQuestionDto, 'id' | 'itemCode' | 'isRequired'>[]
   answers: SubmitTamResponseInput['answers']
   scaleMin: number
   scaleMax: number
@@ -56,7 +56,7 @@ export function createTamStudentService(customDeps?: Partial<TamServiceDeps>) {
   return {
     async getActiveTamForStudent(actor: TamActorContext): Promise<StudentActiveTamDto> {
       assertRolePermission(actor.actorRole, 'tam:submit')
-      const { instrument, questions } = await resolveStudentEffectiveTamContext(deps, {
+      const { instrument } = await resolveStudentEffectiveTamContext(deps, {
         userId: actor.actorId,
         labSessionId: actor.labSessionId,
         requestId: actor.requestId
@@ -77,7 +77,7 @@ export function createTamStudentService(customDeps?: Partial<TamServiceDeps>) {
       ])
 
       return {
-        instrument: toStudentTamInstrumentDto(instrument, questions),
+        instrument,
         hasSubmitted: existingResponse !== null,
         submittedAt: existingResponse ? existingResponse.submittedAt.toISOString() : null,
         hasCompletedSession
@@ -89,14 +89,11 @@ export function createTamStudentService(customDeps?: Partial<TamServiceDeps>) {
       input: SubmitTamResponseInput
     ): Promise<TamSubmissionResultDto> {
       assertRolePermission(actor.actorRole, 'tam:submit')
-      const { experimentGroup, instrument, questions } = await resolveStudentEffectiveTamContext(
-        deps,
-        {
-          userId: actor.actorId,
-          labSessionId: actor.labSessionId,
-          requestId: actor.requestId
-        }
-      )
+      const { experimentGroup, instrument } = await resolveStudentEffectiveTamContext(deps, {
+        userId: actor.actorId,
+        labSessionId: actor.labSessionId,
+        requestId: actor.requestId
+      })
 
       if (input.instrumentId !== instrument.id) {
         throw new ConflictError(
@@ -116,7 +113,7 @@ export function createTamStudentService(customDeps?: Partial<TamServiceDeps>) {
       }
 
       validateTamSubmissionAnswers({
-        questions,
+        questions: instrument.questions,
         answers: input.answers,
         scaleMin: instrument.scaleMin,
         scaleMax: instrument.scaleMax

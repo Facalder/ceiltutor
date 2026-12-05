@@ -1,6 +1,12 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
 import { assertRolePermission } from '@/server/auth/permissions'
+import {
+  bumpVersionedCacheToken,
+  CACHE_VERSION_KEYS,
+  defaultVersionedCacheOps,
+  type VersionedCacheOps
+} from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
 import {
   clampPageLimit,
@@ -24,6 +30,7 @@ export interface RatingsServiceDeps {
   clampLimit: (requestedLimit?: number) => number
   getMaxPageLimit: () => number
   getPseudonymSecret: () => string
+  cacheOps?: VersionedCacheOps
 }
 
 function getDefaultDeps(): RatingsServiceDeps {
@@ -32,7 +39,8 @@ function getDefaultDeps(): RatingsServiceDeps {
     runInTransaction: (fn) => getDb().transaction(fn),
     clampLimit: clampPageLimit,
     getMaxPageLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
-    getPseudonymSecret: () => getEnv().BETTER_AUTH_SECRET
+    getPseudonymSecret: () => getEnv().BETTER_AUTH_SECRET,
+    cacheOps: defaultVersionedCacheOps
   }
 }
 
@@ -122,6 +130,8 @@ export function createRatingsService(customDeps?: Partial<RatingsServiceDeps>) {
             actor.requestId ?? undefined
           )
         })
+
+        await bumpVersionedCacheToken(CACHE_VERSION_KEYS.ratingsKappa, deps.cacheOps)
 
         return {
           id: created.id,

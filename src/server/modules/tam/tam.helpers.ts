@@ -1,5 +1,12 @@
 import 'server-only'
 import { ForbiddenError, NotFoundError } from '@/server/api/errors'
+import {
+  bumpVersionedCacheToken,
+  CACHE_VERSION_KEYS,
+  defaultVersionedCacheOps,
+  readThroughVersionedCache,
+  type VersionedCacheOps
+} from '@/server/cache/versioned'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
@@ -10,6 +17,8 @@ import {
   type ExperimentGroup,
   MAX_TAM_QUESTIONS_PER_INSTRUMENT
 } from '@/shared/constants'
+import type { StudentTamInstrumentDto } from '@/shared/tam'
+import { toStudentTamInstrumentDto } from './tam.mapper'
 import { tamQuestionsRepository } from './tam.questions.repository'
 import { tamRepository } from './tam.repository'
 import { tamResponsesRepository } from './tam.responses.repository'
@@ -39,6 +48,7 @@ export interface TamServiceDeps {
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
   getMaxQuestionsLimit: () => number
+  cacheOps?: VersionedCacheOps
 }
 
 async function defaultResolveEffectiveTamInstrumentId(context: {
@@ -74,8 +84,15 @@ export function getDefaultTamServiceDeps(): TamServiceDeps {
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
-    getMaxQuestionsLimit: () => getEnv().DB_MAX_PAGE_LIMIT
+    getMaxQuestionsLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
+    cacheOps: defaultVersionedCacheOps
   }
+}
+
+export async function invalidateTamInstrumentCache(
+  deps: Pick<TamServiceDeps, 'cacheOps'>
+): Promise<void> {
+  await bumpVersionedCacheToken(CACHE_VERSION_KEYS.tamInstrument, deps.cacheOps)
 }
 
 export async function requireTamInstrument(
@@ -132,8 +149,7 @@ export async function resolveStudentEffectiveTamContext(
   }
 ): Promise<{
   experimentGroup: ExperimentGroup
-  instrument: TamInstrumentRowRecord
-  questions: TamQuestionRowRecord[]
+  instrument: StudentTamInstrumentDto
 }> {
   const experimentGroup = await deps.responsesRepository.findUserExperimentGroup(
     params.userId,
@@ -150,33 +166,48 @@ export async function resolveStudentEffectiveTamContext(
     requestId: params.requestId
   })
 
-  const boundInstrument = boundId
-    ? await deps.repository.findInstrumentById(
-        boundId,
-        false,
-        undefined,
-        params.requestId ?? undefined
+  const instrument = await readThroughVersionedCache<StudentTamInstrumentDto>({
+    versionKey: CACHE_VERSION_KEYS.tamInstrument,
+    buildKey: (version) => `tam:instrument:${version}:student:${boundId ?? 'default'}`,
+    ops: deps.cacheOps,
+    loader: async () => {
+      const boundInstrument = boundId
+        ? await deps.repository.findInstrumentById(
+            boundId,
+            false,
+            undefined,
+            params.requestId ?? undefined
+          )
+        : null
+
+      const resolved =
+        boundInstrument && boundInstrument.isActive
+          ? boundInstrument
+          : await deps.repository.findActiveDefaultInstrument(
+              undefined,
+              params.requestId ?? undefined
+            )
+
+      if (!resolved || !resolved.isActive) {
+        return null
+      }
+
+      const questionsMap = await loadQuestionsMapByInstrumentIds(
+        deps,
+        [resolved.id],
+        params.requestId
       )
-    : null
+      return toStudentTamInstrumentDto(resolved, questionsMap.get(resolved.id) ?? [])
+    }
+  })
 
-  const instrument =
-    boundInstrument && boundInstrument.isActive
-      ? boundInstrument
-      : await deps.repository.findActiveDefaultInstrument(undefined, params.requestId ?? undefined)
-
-  if (!instrument || !instrument.isActive) {
+  if (!instrument) {
     throw new NotFoundError('Instrumen kuesioner TAM aktif belum tersedia')
   }
 
-  const questionsMap = await loadQuestionsMapByInstrumentIds(
-    deps,
-    [instrument.id],
-    params.requestId
-  )
   return {
     experimentGroup,
-    instrument,
-    questions: questionsMap.get(instrument.id) ?? []
+    instrument
   }
 }
 

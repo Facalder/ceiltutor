@@ -1,6 +1,13 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
 import { assertRolePermission } from '@/server/auth/permissions'
+import {
+  bumpVersionedCacheToken,
+  CACHE_VERSION_KEYS,
+  defaultVersionedCacheOps,
+  readThroughVersionedCache,
+  type VersionedCacheOps
+} from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
 import type { CursorPageResult } from '@/server/db/pagination'
 import { clampPageLimit, decodeTimestampIdCursor } from '@/server/db/pagination'
@@ -25,6 +32,7 @@ export interface RatingsConsensusServiceDeps {
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
   getMaxPageLimit: () => number
+  cacheOps?: VersionedCacheOps
 }
 
 function getDefaultConsensusDeps(): RatingsConsensusServiceDeps {
@@ -34,7 +42,8 @@ function getDefaultConsensusDeps(): RatingsConsensusServiceDeps {
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
-    getMaxPageLimit: () => getEnv().DB_MAX_PAGE_LIMIT
+    getMaxPageLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
+    cacheOps: defaultVersionedCacheOps
   }
 }
 
@@ -197,6 +206,8 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
           return inserted
         })
 
+        await bumpVersionedCacheToken(CACHE_VERSION_KEYS.ratingsKappa, deps.cacheOps)
+
         return {
           id: saved.id,
           blindCode: turn.blindCode,
@@ -214,32 +225,41 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
 
     async computeCohensKappa(actor: RatingsActorContext): Promise<CohensKappaResultDto> {
       assertRolePermission(actor.actorRole, 'rating:resolve_consensus')
-      const rows = await deps.consensusRepository.listAllActiveRatingsForKappa(
-        deps.getMaxPageLimit(),
-        undefined,
-        actor.requestId ?? undefined
-      )
+      const cached = await readThroughVersionedCache<CohensKappaResultDto>({
+        versionKey: CACHE_VERSION_KEYS.ratingsKappa,
+        buildKey: (version) => `ratings:kappa:${version}:summary`,
+        ops: deps.cacheOps,
+        loader: async () => {
+          const rows = await deps.consensusRepository.listAllActiveRatingsForKappa(
+            deps.getMaxPageLimit(),
+            undefined,
+            actor.requestId ?? undefined
+          )
 
-      const byTurn = new Map<
-        string,
-        Array<{ raterId: string; label: BlindRatingLabel; createdAt: Date }>
-      >()
-      for (const row of rows) {
-        const list = byTurn.get(row.turnId) ?? []
-        list.push({ raterId: row.raterId, label: row.label, createdAt: row.createdAt })
-        byTurn.set(row.turnId, list)
-      }
+          const byTurn = new Map<
+            string,
+            Array<{ raterId: string; label: BlindRatingLabel; createdAt: Date }>
+          >()
+          for (const row of rows) {
+            const list = byTurn.get(row.turnId) ?? []
+            list.push({ raterId: row.raterId, label: row.label, createdAt: row.createdAt })
+            byTurn.set(row.turnId, list)
+          }
 
-      const pairs: Array<[BlindRatingLabel, BlindRatingLabel]> = []
-      for (const list of byTurn.values()) {
-        if (list.length < 2) {
-          continue
+          const pairs: Array<[BlindRatingLabel, BlindRatingLabel]> = []
+          for (const list of byTurn.values()) {
+            if (list.length < 2) {
+              continue
+            }
+            list.sort((a, b) => a.raterId.localeCompare(b.raterId))
+            pairs.push([list[0]!.label, list[1]!.label])
+          }
+
+          return computeCohensKappaFromPairs(pairs)
         }
-        list.sort((a, b) => a.raterId.localeCompare(b.raterId))
-        pairs.push([list[0]!.label, list[1]!.label])
-      }
+      })
 
-      return computeCohensKappaFromPairs(pairs)
+      return cached ?? computeCohensKappaFromPairs([])
     }
   }
 }

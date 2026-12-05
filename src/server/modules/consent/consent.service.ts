@@ -14,6 +14,7 @@ import type {
 import {
   type ConsentServiceDeps,
   getDefaultConsentServiceDeps,
+  invalidateConsentProtocolCache,
   recordConsentAudit,
   requireConsentProtocol
 } from './consent.helpers'
@@ -92,6 +93,7 @@ export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
           return inserted
         })
 
+        await invalidateConsentProtocolCache(deps)
         return toAdminConsentProtocolDto(created)
       } catch (error) {
         if (isUniqueConstraintError(error)) {
@@ -143,6 +145,7 @@ export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
           return saved
         })
 
+        await invalidateConsentProtocolCache(deps)
         return toAdminConsentProtocolDto(updated)
       } catch (error) {
         if (isUniqueConstraintError(error)) {
@@ -185,6 +188,7 @@ export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
         return saved
       })
 
+      await invalidateConsentProtocolCache(deps)
       return toAdminConsentProtocolDto(frozen)
     },
 
@@ -216,6 +220,7 @@ export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
           )
       )
 
+      await invalidateConsentProtocolCache(deps)
       return {
         id: existing.id,
         archiveId: archived.archiveId,

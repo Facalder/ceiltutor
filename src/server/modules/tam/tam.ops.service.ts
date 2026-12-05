@@ -9,6 +9,7 @@ import type {
 } from '@/shared/tam'
 import {
   getDefaultTamServiceDeps,
+  invalidateTamInstrumentCache,
   loadQuestionsMapByInstrumentIds,
   recordTamAudit,
   requireTamInstrument,
@@ -67,6 +68,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
         return saved
       })
 
+      await invalidateTamInstrumentCache(deps)
       return toAdminTamInstrumentDto(frozen, questions)
     },
 
@@ -104,6 +106,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
           )
       )
 
+      await invalidateTamInstrumentCache(deps)
       return {
         id: existing.id,
         archiveId: archived.archiveId,
