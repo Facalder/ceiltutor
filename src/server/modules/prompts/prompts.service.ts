@@ -1,8 +1,7 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
 import { assertRolePermission } from '@/server/auth/permissions'
-import { type DbTransaction, getDb } from '@/server/db'
-import { buildOffsetPage, clampPageLimit, type OffsetPageResult } from '@/server/db/pagination'
+import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
   CreatePromptConfigInput,
   FreezePromptConfigInput,
@@ -12,60 +11,17 @@ import type {
   SoftDeletePromptConfigInput,
   UpdatePromptConfigInput
 } from '@/shared/prompts'
+import {
+  ensureDefaultLlmExists,
+  getDefaultPromptsServiceDeps,
+  invalidatePromptsCache,
+  type PromptsServiceDeps,
+  requirePromptConfig
+} from './prompts.helpers'
 import { toPromptConfigDto } from './prompts.mapper'
-import { promptsRepository } from './prompts.repository'
-import type { PromptActorContext, PromptConfigRowRecord } from './prompts.types'
+import type { PromptActorContext } from './prompts.types'
 
-export interface PromptsServiceDeps {
-  repository: typeof promptsRepository
-  runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
-  now: () => Date
-  clampLimit: (requestedLimit?: number) => number
-}
-
-function getDefaultPromptsServiceDeps(): PromptsServiceDeps {
-  return {
-    repository: promptsRepository,
-    runInTransaction: (fn) => getDb().transaction(fn),
-    now: () => new Date(),
-    clampLimit: clampPageLimit
-  }
-}
-
-async function requirePromptConfig(
-  deps: PromptsServiceDeps,
-  promptId: string,
-  requestId: string | null
-): Promise<PromptConfigRowRecord> {
-  const row = await deps.repository.findPromptConfigById(
-    promptId,
-    false,
-    undefined,
-    requestId ?? undefined
-  )
-  if (!row) {
-    throw new NotFoundError('Konfigurasi prompt tidak ditemukan')
-  }
-  return row
-}
-
-async function ensureDefaultLlmExists(
-  deps: PromptsServiceDeps,
-  llmConfigId: string | null,
-  requestId: string | null
-): Promise<void> {
-  if (!llmConfigId) {
-    return
-  }
-  const exists = await deps.repository.existsActiveLlmConfig(
-    llmConfigId,
-    undefined,
-    requestId ?? undefined
-  )
-  if (!exists) {
-    throw new NotFoundError('Default LLM config yang direferensikan tidak ditemukan')
-  }
-}
+export type { PromptsServiceDeps }
 
 export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
   const deps: PromptsServiceDeps = {
@@ -148,6 +104,7 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
         return inserted
       })
 
+      await invalidatePromptsCache(deps)
       return toPromptConfigDto(created)
     },
 
@@ -206,6 +163,7 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
         return saved
       })
 
+      await invalidatePromptsCache(deps)
       return toPromptConfigDto(updated)
     },
 
@@ -251,6 +209,7 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
         return saved
       })
 
+      await invalidatePromptsCache(deps)
       return toPromptConfigDto(frozen)
     },
 
@@ -280,6 +239,7 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
           )
       )
 
+      await invalidatePromptsCache(deps)
       return {
         id: existing.id,
         archiveId: archived.archiveId,

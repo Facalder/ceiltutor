@@ -45,6 +45,16 @@ export interface UpdatePromptConfigRowInput {
   updatedBy: string
 }
 
+export interface CachedPromptConfigRecord {
+  id: string
+  version: string
+  defaultLlmConfigId: string | null
+  stage1SystemPrompt: string
+  stage2TreatmentPrompt: string
+  controlSystemPrompt: string
+  isActive: boolean
+}
+
 export interface PromptProblemContext {
   title: string
   language: ProgrammingLanguage
