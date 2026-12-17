@@ -1,5 +1,5 @@
 import type { GlobalProvider } from '@ladle/react'
-import '../src/app/globals.css'
+import '../src/app/css/globals.css'
 
 export const Provider: GlobalProvider = ({ children, globalState }) => {
   const isDark = globalState.theme === 'dark'
