@@ -2,6 +2,15 @@ import 'server-only'
 import { ForbiddenError } from '@/server/api/errors'
 import type { UserRole } from '@/shared/constants'
 
+export interface RequestActorContext {
+  actorId: string
+  actorRole: UserRole
+  labSessionId?: string | null
+  requestId?: string | null
+  ipAddress?: string | null
+  userAgent?: string | null
+}
+
 export const RBAC_PERMISSION_DEFINITIONS = [
   {
     code: 'consent:submit',

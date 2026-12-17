@@ -4,7 +4,11 @@ import type { Context, MiddlewareHandler } from 'hono'
 import { ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
 import { authAdapter, type BetterAuthResolvedSession } from '@/server/auth/adapter'
-import { assertRolePermission, type RbacPermissionCode } from '@/server/auth/permissions'
+import {
+  assertRolePermission,
+  type RbacPermissionCode,
+  type RequestActorContext
+} from '@/server/auth/permissions'
 import { getEnv } from '@/server/env'
 import { authService } from '@/server/modules/auth/auth.service'
 import type { AuthRequestMeta } from '@/server/modules/auth/auth.types'
@@ -40,6 +44,24 @@ export function extractAuthRequestMeta(
     deviceFingerprint,
     requestPath: c.req.path,
     requestId: c.get('requestId') ?? null
+  }
+}
+
+export type { RequestActorContext }
+
+export function extractRequestActor(c: Context<AppEnv>): RequestActorContext {
+  const actorId = c.get('userId')
+  const actorRole = c.get('userRole')
+  if (!actorId || !actorRole) {
+    throw new UnauthorizedError()
+  }
+  return {
+    actorId,
+    actorRole,
+    labSessionId: c.get('labSessionId') ?? null,
+    requestId: c.get('requestId') ?? null,
+    ipAddress: extractTrustedClientIp(c),
+    userAgent: c.req.header('user-agent') ?? null
   }
 }
 
