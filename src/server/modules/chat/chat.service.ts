@@ -3,12 +3,11 @@ import { randomUUID } from 'node:crypto'
 import {
   AppError,
   ConflictError,
-  isUniqueConstraintError,
   NotFoundError,
   RequestTimeoutError,
   ServiceUnavailableError
 } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import {
   assembleControlSystemPrompt,
   assembleStage1SystemPrompt,
@@ -24,36 +23,12 @@ import type { ChatTurnResponseDto, SendChatMessageInput } from '@/shared/chat'
 import {
   buildConversationMessages,
   type ChatServiceDeps,
+  commitChatTurnTransaction,
   createLlmAttemptRecorder,
   getDefaultChatServiceDeps,
-  resolveSessionPolicyAndPrompt
+  resolveSessionPolicyAndPrompt,
+  runLlmStepWithFailureLog
 } from './chat.helpers'
-import type { ChatActorContext } from './chat.types'
-
-async function recordTurnFailureBestEffort(
-  deps: ChatServiceDeps,
-  params: {
-    userId: string
-    sessionId: string
-    turnIndex: number
-    requestId: string
-    error: unknown
-  }
-): Promise<void> {
-  try {
-    const code = params.error instanceof AppError ? params.error.code : 'LLM_PIPELINE_FAILED'
-    await deps.recordActivityEvent({
-      userId: params.userId,
-      sessionId: params.sessionId,
-      eventType: 'turn_failed',
-      metadata: { turnIndex: params.turnIndex, errorCode: code },
-      requestId: params.requestId,
-      occurredAt: deps.now()
-    })
-  } catch {
-    return
-  }
-}
 
 export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
   const deps: ChatServiceDeps = {
@@ -63,7 +38,7 @@ export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
 
   return {
     async sendMessage(
-      actor: ChatActorContext,
+      actor: RequestActorContext,
       input: SendChatMessageInput,
       abortSignal?: AbortSignal
     ): Promise<ChatTurnResponseDto> {
@@ -92,20 +67,29 @@ export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
       const { policyConfig, promptConfig, preferredLlmConfigId } =
         await resolveSessionPolicyAndPrompt(deps, {
           sessionId: session.id,
-          labSessionId: session.labSessionId ?? actor.labSessionId,
+          labSessionId: session.labSessionId ?? actor.labSessionId ?? null,
           condition: session.condition,
           lockedPolicyConfigId: session.policyConfigId,
           lockedPromptConfigId: session.promptConfigId,
-          requestId: actor.requestId
+          requestId: actor.requestId ?? null
         })
 
-      const candidates = await deps.resolveLlmPoolCandidates(preferredLlmConfigId, actor.requestId)
+      const candidates = await deps.resolveLlmPoolCandidates(
+        preferredLlmConfigId,
+        actor.requestId ?? null
+      )
       if (candidates.length === 0) {
         throw new ServiceUnavailableError('Tidak ada konfigurasi model LLM aktif yang tersedia')
       }
 
       const callCorrelationId = randomUUID()
       const nextTurnIndex = session.turnCount + 1
+      const failureMeta = {
+        userId: actor.actorId,
+        sessionId: session.id,
+        turnIndex: nextTurnIndex,
+        requestId: callCorrelationId
+      }
       const messages = buildConversationMessages(history, input.message)
       const problemContext = {
         title: session.problemTitle,
@@ -124,31 +108,21 @@ export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
 
       let extractedEvidence = null
       let isDirectSolutionAttempt = false
-      let responseSystemPrompt: string
       let generationStage: 'stage2_generate' | 'control_generate'
 
       if (mode === 'adaptive_ceiling') {
         const stage1Prompt = assembleStage1SystemPrompt(promptConfig, problemContext)
-        try {
-          const stage1 = await deps.extractDebuggingEvidence({
+        const stage1 = await runLlmStepWithFailureLog(deps, failureMeta, () =>
+          deps.extractDebuggingEvidence({
             systemInstruction: stage1Prompt,
             messages,
             candidates,
             hooks,
             abortSignal
           })
-          extractedEvidence = stage1.evidence
-          isDirectSolutionAttempt = stage1.isDirectSolutionAttempt
-        } catch (error) {
-          await recordTurnFailureBestEffort(deps, {
-            userId: actor.actorId,
-            sessionId: session.id,
-            turnIndex: nextTurnIndex,
-            requestId: callCorrelationId,
-            error
-          })
-          throw error
-        }
+        )
+        extractedEvidence = stage1.evidence
+        isDirectSolutionAttempt = stage1.isDirectSolutionAttempt
         generationStage = 'stage2_generate'
       } else {
         generationStage = 'control_generate'
@@ -169,7 +143,7 @@ export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
       })
       const directive = resolvePolicyDirective(decision)
 
-      responseSystemPrompt =
+      const responseSystemPrompt =
         generationStage === 'stage2_generate'
           ? assembleStage2SystemPrompt(promptConfig, directive, problemContext)
           : assembleControlSystemPrompt(promptConfig, directive, problemContext)
@@ -193,9 +167,8 @@ export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
         })
       }
 
-      let generation: Awaited<ReturnType<typeof deps.generateTutorResponse>>
-      try {
-        generation = await deps.generateTutorResponse({
+      const generation = await runLlmStepWithFailureLog(deps, failureMeta, () =>
+        deps.generateTutorResponse({
           stage: generationStage,
           systemInstruction: responseSystemPrompt,
           messages,
@@ -203,86 +176,39 @@ export function createChatService(customDeps?: Partial<ChatServiceDeps>) {
           hooks,
           abortSignal
         })
-      } catch (error) {
-        await recordTurnFailureBestEffort(deps, {
-          userId: actor.actorId,
-          sessionId: session.id,
-          turnIndex: nextTurnIndex,
-          requestId: callCorrelationId,
-          error
-        })
-        throw error
-      }
+      )
 
       if (abortSignal?.aborted) {
         throw new RequestTimeoutError('Permintaan chat melebihi batas waktu eksekusi')
       }
 
-      const commitTime = deps.now()
-      try {
-        const committed = await deps.runInTransaction(async (tx) => {
-          const turn = await deps.repository.insertChatTurn(
-            {
-              sessionId: session.id,
-              turnIndex: nextTurnIndex,
-              studentMessage: input.message,
-              extractedEvidence: decision.extractedEvidence,
-              cumulativeEvidenceSnapshot: decision.nextCumulativeEvidence,
-              previousCeiling: decision.previousCeiling,
-              lockedCeiling: decision.lockedCeiling,
-              tutorResponse: generation.text,
-              promptConfigId: promptConfig.id,
-              llmConfigId: generation.usedLlmConfigId,
-              modelId: generation.usedModelId,
-              latencyMs: generation.latencyMs
-            },
-            tx,
-            actor.requestId ?? undefined
-          )
-
-          const advanced = await deps.repository.advanceTutorSessionState(
-            {
-              sessionId: session.id,
-              userId: actor.actorId,
-              expectedTurnCount: session.turnCount,
-              nextCeiling: decision.lockedCeiling ?? session.currentCeiling,
-              nextCumulativeEvidence: decision.nextCumulativeEvidence,
-              now: commitTime
-            },
-            tx,
-            actor.requestId ?? undefined
-          )
-          if (!advanced) {
-            throw new ConflictError(
-              'Sesi mengalami pembaruan bersamaan atau telah ditutup. Silakan kirim ulang.'
-            )
-          }
-
-          await deps.repository.attachTurnIdToCallLogs(callCorrelationId, session.id, turn.id, tx)
-          await deps.recordActivityEvent(
-            {
-              userId: actor.actorId,
-              sessionId: session.id,
-              eventType: 'turn_submitted',
-              metadata: { turnIndex: nextTurnIndex, latencyMs: generation.latencyMs },
-              requestId: actor.requestId,
-              occurredAt: commitTime
-            },
-            tx
-          )
-          return turn
-        })
-
-        return {
-          turnId: committed.id,
+      const committed = await commitChatTurnTransaction(deps, {
+        turnInput: {
+          sessionId: session.id,
+          turnIndex: nextTurnIndex,
+          studentMessage: input.message,
+          extractedEvidence: decision.extractedEvidence,
+          cumulativeEvidenceSnapshot: decision.nextCumulativeEvidence,
+          previousCeiling: decision.previousCeiling,
+          lockedCeiling: decision.lockedCeiling,
           tutorResponse: generation.text,
-          createdAt: committed.createdAt.toISOString()
-        }
-      } catch (error) {
-        if (isUniqueConstraintError(error)) {
-          throw new ConflictError('Permintaan chat paralel terdeteksi, silakan tunggu sebentar')
-        }
-        throw error
+          promptConfigId: promptConfig.id,
+          llmConfigId: generation.usedLlmConfigId,
+          modelId: generation.usedModelId,
+          latencyMs: generation.latencyMs
+        },
+        userId: actor.actorId,
+        expectedTurnCount: session.turnCount,
+        nextCeiling: decision.lockedCeiling ?? session.currentCeiling,
+        callCorrelationId,
+        requestId: actor.requestId ?? null,
+        commitTime: deps.now()
+      })
+
+      return {
+        turnId: committed.id,
+        tutorResponse: generation.text,
+        createdAt: committed.createdAt.toISOString()
       }
     }
   }

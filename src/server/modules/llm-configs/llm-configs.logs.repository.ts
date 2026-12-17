@@ -3,17 +3,11 @@ import { and, desc, eq, lt, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { llmCallLogs, llmConfigs } from '@/server/db/schema'
-import type { LlmCallStatus, LlmStage } from '@/shared/constants'
-import type { InsertLlmCallLogInput, LlmCallLogRowRecord } from './llm-configs.types'
-
-export interface ListLlmCallLogsFilter {
-  limit: number
-  cursorCreatedAt?: Date
-  cursorId?: string
-  sessionId?: string
-  stage?: LlmStage
-  status?: LlmCallStatus
-}
+import type {
+  InsertLlmCallLogInput,
+  ListLlmCallLogsFilter,
+  LlmCallLogRowRecord
+} from './llm-configs.types'
 
 function buildCallLogsWhere(filter: ListLlmCallLogsFilter): SQL | undefined {
   const conditions: SQL[] = []

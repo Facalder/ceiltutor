@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import { resolveInitialSessionCeiling } from '@/server/policy'
 import { createEmptyProcessEvidence } from '@/shared/policy'
@@ -14,18 +14,15 @@ import type {
 import {
   assertLabSessionAllowsProblem,
   getDefaultTutorSessionsServiceDeps,
+  toStudentTutorSessionDetailDto,
+  toStudentTutorSessionSummaryDto,
   type TutorSessionsServiceDeps
 } from './tutor-sessions.helpers'
-import {
-  toStudentTutorSessionDetailDto,
-  toStudentTutorSessionListSummaryDto,
-  toStudentTutorSessionSummaryDto
-} from './tutor-sessions.mapper'
-import type { TutorSessionActorContext, TutorSessionProblemRecord } from './tutor-sessions.types'
+import type { TutorSessionProblemRecord, TutorSessionRowRecord } from './tutor-sessions.types'
 
 async function loadOwnedSessionDetail(
   deps: TutorSessionsServiceDeps,
-  actor: TutorSessionActorContext,
+  actor: RequestActorContext,
   sessionId: string
 ): Promise<StudentTutorSessionDetailDto> {
   const found = await deps.repository.findOwnedSessionWithProblem(
@@ -53,19 +50,20 @@ async function loadOwnedSessionDetail(
 
 async function resumeExistingSessionOrThrow(
   deps: TutorSessionsServiceDeps,
-  actor: TutorSessionActorContext,
-  existingStatus: string,
-  existingId: string,
+  actor: RequestActorContext,
+  existing: TutorSessionRowRecord,
   problem: TutorSessionProblemRecord
 ): Promise<StudentTutorSessionDetailDto> {
-  if (existingStatus !== 'active') {
+  if (existing.status !== 'active') {
     throw new ConflictError('Sesi pengerjaan untuk soal ini sudah selesai dan tidak dapat dibuka')
   }
-  const detail = await loadOwnedSessionDetail(deps, actor, existingId)
-  return {
-    ...detail,
-    problem: detail.problem ?? problem
-  }
+  const turns = await deps.repository.listSessionTurns(
+    existing.id,
+    deps.getMaxTurnsLimit(),
+    undefined,
+    actor.requestId ?? undefined
+  )
+  return toStudentTutorSessionDetailDto({ session: existing, problem, turns })
 }
 
 export function createTutorSessionsService(customDeps?: Partial<TutorSessionsServiceDeps>) {
@@ -76,7 +74,7 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
 
   return {
     async listOwnSessions(
-      actor: TutorSessionActorContext,
+      actor: RequestActorContext,
       query: ListOwnTutorSessionsQuery
     ): Promise<OffsetPageResult<StudentTutorSessionSummaryDto>> {
       assertRolePermission(actor.actorRole, 'session:read_own')
@@ -93,7 +91,12 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
         actor.requestId ?? undefined
       )
       return buildOffsetPage(
-        rows.map(toStudentTutorSessionListSummaryDto),
+        rows.map((row) =>
+          toStudentTutorSessionSummaryDto(row, {
+            code: row.problemCode,
+            title: row.problemTitle
+          })
+        ),
         query.page,
         limit,
         total
@@ -101,7 +104,7 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
     },
 
     async getOwnSessionDetail(
-      actor: TutorSessionActorContext,
+      actor: RequestActorContext,
       sessionId: string
     ): Promise<StudentTutorSessionDetailDto> {
       assertRolePermission(actor.actorRole, 'session:read_own')
@@ -109,14 +112,14 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
     },
 
     async createOrResumeSession(
-      actor: TutorSessionActorContext,
+      actor: RequestActorContext,
       input: CreateTutorSessionInput
     ): Promise<StudentTutorSessionDetailDto> {
       assertRolePermission(actor.actorRole, 'session:create')
       const { experimentGroup } = await deps.assertConsentAccepted({
         userId: actor.actorId,
-        labSessionId: actor.labSessionId,
-        requestId: actor.requestId
+        labSessionId: actor.labSessionId ?? null,
+        requestId: actor.requestId ?? null
       })
 
       const problem = await deps.repository.findActiveProblemForSession(
@@ -137,25 +140,19 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
         actor.requestId ?? undefined
       )
       if (existing) {
-        return await resumeExistingSessionOrThrow(
-          deps,
-          actor,
-          existing.status,
-          existing.id,
-          problem
-        )
+        return await resumeExistingSessionOrThrow(deps, actor, existing, problem)
       }
 
       const effectiveConfig = await deps.resolveEffectivePolicy(
         {
-          labSessionId: actor.labSessionId,
+          labSessionId: actor.labSessionId ?? null,
           condition: experimentGroup
         },
-        actor.requestId
+        actor.requestId ?? null
       )
       const promptConfigId = await deps.resolvePromptConfigId(
         effectiveConfig.promptConfigId,
-        actor.requestId
+        actor.requestId ?? null
       )
       const initialCeiling = resolveInitialSessionCeiling(
         experimentGroup,
@@ -169,7 +166,7 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
             {
               userId: actor.actorId,
               problemId: problem.id,
-              labSessionId: actor.labSessionId,
+              labSessionId: actor.labSessionId ?? null,
               policyConfigId: effectiveConfig.policyConfig.id,
               promptConfigId,
               problemVersion: problem.version,
@@ -210,7 +207,7 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
             actor.requestId ?? undefined
           )
           if (raced) {
-            return await resumeExistingSessionOrThrow(deps, actor, raced.status, raced.id, problem)
+            return await resumeExistingSessionOrThrow(deps, actor, raced, problem)
           }
           throw new ConflictError('Sesi tutor untuk paket soal ini sudah tersedia')
         }
@@ -219,7 +216,7 @@ export function createTutorSessionsService(customDeps?: Partial<TutorSessionsSer
     },
 
     async completeOwnSession(
-      actor: TutorSessionActorContext,
+      actor: RequestActorContext,
       sessionId: string,
       input: CompleteTutorSessionInput
     ): Promise<StudentTutorSessionSummaryDto> {

@@ -1,5 +1,10 @@
 import 'server-only'
-import { NotFoundError } from '@/server/api/errors'
+import {
+  AppError,
+  ConflictError,
+  isUniqueConstraintError,
+  NotFoundError
+} from '@/server/api/errors'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
 import { getEnv } from '@/server/env'
 import { extractDebuggingEvidenceWithAiSdk, generateTutorResponseWithAiSdk } from '@/server/llm'
@@ -7,7 +12,7 @@ import type { LlmAttemptTrace, LlmConversationMessage } from '@/server/llm/types
 import { getLogger } from '@/server/logging/logger'
 import { activityEventsService } from '@/server/modules/activity-events/activity-events.service'
 import { configsBindingsService } from '@/server/modules/configs/configs.bindings.service'
-import { configsPolicyRepository } from '@/server/modules/configs/configs.policy.repository'
+import { findRuntimePolicyConfigById } from '@/server/modules/configs/configs.policy.service'
 import { llmConfigsPoolService } from '@/server/modules/llm-configs/llm-configs.pool.service'
 import type { LlmConfigRowRecord } from '@/server/modules/llm-configs/llm-configs.types'
 import { promptsRuntimeLookup } from '@/server/modules/prompts/prompts.helpers'
@@ -15,7 +20,7 @@ import type { PolicyConfigInput } from '@/server/policy'
 import type { EffectivePolicyResolutionDto } from '@/shared/configs'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
 import { chatRepository } from './chat.repository'
-import type { ChatHistoryTurnRow, ChatPromptRecord } from './chat.types'
+import type { ChatHistoryTurnRow, ChatPromptRecord, CommitChatTurnInput } from './chat.types'
 
 export interface ChatServiceDeps {
   repository: typeof chatRepository
@@ -63,8 +68,7 @@ export function getDefaultChatServiceDeps(): ChatServiceDeps {
     repository: chatRepository,
     resolveEffectivePolicy: (ctx, reqId) =>
       configsBindingsService.resolveEffectivePolicy(ctx, reqId),
-    findPolicyConfigById: (id, reqId) =>
-      configsPolicyRepository.findPolicyConfigById(id, false, undefined, reqId ?? undefined),
+    findPolicyConfigById: (id, reqId) => findRuntimePolicyConfigById(id, reqId),
     findPromptConfigById: (id, reqId) => promptsRuntimeLookup.findPromptConfigByIdCached(id, reqId),
     findActiveDefaultPromptConfig: (reqId) =>
       promptsRuntimeLookup.findActiveDefaultPromptConfigCached(reqId),
@@ -186,5 +190,96 @@ export function createLlmAttemptRecorder(
         'Gagal mencatat telemetri percobaan panggilan LLM'
       )
     }
+  }
+}
+
+export async function runLlmStepWithFailureLog<T>(
+  deps: ChatServiceDeps,
+  meta: { userId: string; sessionId: string; turnIndex: number; requestId: string },
+  fn: () => Promise<T>
+): Promise<T> {
+  try {
+    return await fn()
+  } catch (error) {
+    try {
+      const errorCode = error instanceof AppError ? error.code : 'LLM_PIPELINE_FAILED'
+      await deps.recordActivityEvent({
+        userId: meta.userId,
+        sessionId: meta.sessionId,
+        eventType: 'turn_failed',
+        metadata: { turnIndex: meta.turnIndex, errorCode },
+        requestId: meta.requestId,
+        occurredAt: deps.now()
+      })
+    } catch {
+      throw error
+    }
+    throw error
+  }
+}
+
+export async function commitChatTurnTransaction(
+  deps: ChatServiceDeps,
+  params: {
+    turnInput: CommitChatTurnInput
+    userId: string
+    expectedTurnCount: number
+    nextCeiling: NonNullable<CommitChatTurnInput['lockedCeiling']>
+    callCorrelationId: string
+    requestId: string | null
+    commitTime: Date
+  }
+) {
+  try {
+    return await deps.runInTransaction(async (tx) => {
+      const turn = await deps.repository.insertChatTurn(
+        params.turnInput,
+        tx,
+        params.requestId ?? undefined
+      )
+      const advanced = await deps.repository.advanceTutorSessionState(
+        {
+          sessionId: params.turnInput.sessionId,
+          userId: params.userId,
+          expectedTurnCount: params.expectedTurnCount,
+          nextCeiling: params.nextCeiling,
+          nextCumulativeEvidence: params.turnInput.cumulativeEvidenceSnapshot,
+          now: params.commitTime
+        },
+        tx,
+        params.requestId ?? undefined
+      )
+      if (!advanced) {
+        throw new ConflictError(
+          'Sesi mengalami pembaruan bersamaan atau telah ditutup. Silakan kirim ulang.'
+        )
+      }
+      await deps.repository.attachTurnIdToCallLogs(
+        params.callCorrelationId,
+        params.turnInput.sessionId,
+        turn.id,
+        tx
+      )
+      await deps.recordActivityEvent(
+        {
+          userId: params.userId,
+          sessionId: params.turnInput.sessionId,
+          eventType: 'turn_submitted',
+          metadata: {
+            turnIndex: params.turnInput.turnIndex,
+            latencyMs: params.turnInput.latencyMs
+          },
+          requestId: params.requestId,
+          occurredAt: params.commitTime
+        },
+        tx
+      )
+      return turn
+    })
+  } catch (error) {
+    if (isUniqueConstraintError(error)) {
+      throw new ConflictError('Permintaan chat paralel terdeteksi, silakan tunggu sebentar')
+    }
+    throw error
   }
 }

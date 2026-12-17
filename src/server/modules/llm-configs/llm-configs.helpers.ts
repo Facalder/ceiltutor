@@ -1,17 +1,18 @@
 import 'server-only'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
 import { type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv, isAllowedLlmApiKeyEnvName, resolveLlmApiKeyFromEnv } from '@/server/env'
-import type { LlmConfigDto } from '@/shared/llm'
+import { type LlmCallLogDto, type LlmConfigDto, llmExtraParamsSchema } from '@/shared/llm'
 import { llmConfigsLogsRepository } from './llm-configs.logs.repository'
-import { toLlmConfigDto } from './llm-configs.mapper'
 import { llmConfigsRepository } from './llm-configs.repository'
-import type { LlmConfigRowRecord } from './llm-configs.types'
+import type { LlmCallLogRowRecord, LlmConfigRowRecord } from './llm-configs.types'
 
 export interface LlmConfigsServiceDeps {
   repository: typeof llmConfigsRepository
   logsRepository: typeof llmConfigsLogsRepository
+  recordAuditLog: typeof insertAuditLog
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
@@ -29,6 +30,7 @@ export function getDefaultLlmConfigsServiceDeps(): LlmConfigsServiceDeps {
   return {
     repository: llmConfigsRepository,
     logsRepository: llmConfigsLogsRepository,
+    recordAuditLog: insertAuditLog,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
@@ -43,6 +45,47 @@ export function getDefaultLlmConfigsServiceDeps(): LlmConfigsServiceDeps {
     },
     isAllowedApiKeyEnv: isAllowedLlmApiKeyEnvName,
     resolveApiKey: resolveLlmApiKeyFromEnv
+  }
+}
+
+export function toLlmConfigDto(
+  row: LlmConfigRowRecord,
+  hasConfiguredSecret: boolean
+): LlmConfigDto {
+  const parsedExtra = llmExtraParamsSchema.safeParse(row.extraParams)
+  return {
+    id: row.id,
+    name: row.name,
+    version: row.version,
+    provider: row.provider,
+    modelId: row.modelId,
+    apiKeyEnvKey: row.apiKeyEnvKey,
+    hasConfiguredSecret,
+    temperature: row.temperature,
+    topP: row.topP,
+    maxOutputTokens: row.maxOutputTokens,
+    timeoutMs: row.timeoutMs,
+    maxConcurrency: row.maxConcurrency,
+    priority: row.priority,
+    extraParams: parsedExtra.success ? parsedExtra.data : null,
+    isActive: row.isActive,
+    isFrozen: row.isFrozen,
+    frozenAt: row.frozenAt?.toISOString() ?? null,
+    cooldownUntil: row.cooldownUntil?.toISOString() ?? null,
+    consecutiveFailures: row.consecutiveFailures,
+    lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+    lastRateLimitedAt: row.lastRateLimitedAt?.toISOString() ?? null,
+    lastErrorCode: row.lastErrorCode,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  }
+}
+
+export function toLlmCallLogDto(row: LlmCallLogRowRecord): LlmCallLogDto {
+  return {
+    ...row,
+    createdAt: row.createdAt.toISOString()
   }
 }
 

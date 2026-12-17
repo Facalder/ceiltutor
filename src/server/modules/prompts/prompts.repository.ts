@@ -2,12 +2,12 @@ import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, llmConfigs, promptConfigs } from '@/server/db/schema'
+import { llmConfigs, promptConfigs } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
 import type { UserRole } from '@/shared/constants'
 import type {
   InsertPromptConfigRowInput,
-  PromptAuditLogInput,
+  ListPromptConfigsFilter,
   PromptConfigRowRecord,
   UpdatePromptConfigRowInput
 } from './prompts.types'
@@ -25,15 +25,6 @@ const PROMPT_SELECT_FIELDS = {
   deletedAt: promptConfigs.deletedAt,
   createdAt: promptConfigs.createdAt,
   updatedAt: promptConfigs.updatedAt
-}
-
-export interface ListPromptConfigsFilter {
-  page: number
-  limit: number
-  search?: string
-  isActive?: boolean
-  isFrozen?: boolean
-  includeDeleted?: boolean
 }
 
 function buildPromptWhereClause(filter: ListPromptConfigsFilter): SQL | undefined {
@@ -243,30 +234,5 @@ export const promptsRepository = {
       reason: params.reason,
       requestId: params.requestId
     })
-  },
-
-  async insertPromptAuditLog(
-    input: PromptAuditLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'prompts.insertPromptAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: input.actorId,
-          actorRole: input.actorRole,
-          action: input.action,
-          entityType: 'prompt_configs',
-          entityId: input.entityId,
-          beforeState: input.beforeState,
-          afterState: input.afterState,
-          reason: input.reason,
-          requestId: input.requestId,
-          ipAddress: input.ipAddress,
-          userAgent: input.userAgent
-        }),
-      { requestId }
-    )
   }
 }

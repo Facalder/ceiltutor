@@ -1,27 +1,32 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolvePolicyDirective } from '@/server/policy'
 import type {
+  AssembledPromptPreviewDto,
   CreatePromptConfigInput,
   FreezePromptConfigInput,
   ListPromptConfigsQuery,
+  PreviewPromptAssemblyInput,
   PromptArchiveResultDto,
   PromptConfigDto,
   SoftDeletePromptConfigInput,
   UpdatePromptConfigInput
 } from '@/shared/prompts'
 import {
+  assembleControlSystemPrompt,
+  assembleStage1SystemPrompt,
+  assembleStage2SystemPrompt
+} from './prompts.assembler'
+import {
   ensureDefaultLlmExists,
   getDefaultPromptsServiceDeps,
   invalidatePromptsCache,
   type PromptsServiceDeps,
-  requirePromptConfig
+  requirePromptConfig,
+  toPromptConfigDto
 } from './prompts.helpers'
-import { toPromptConfigDto } from './prompts.mapper'
-import type { PromptActorContext } from './prompts.types'
-
-export type { PromptsServiceDeps }
 
 export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
   const deps: PromptsServiceDeps = {
@@ -31,7 +36,7 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
 
   return {
     async listPromptConfigs(
-      actor: PromptActorContext,
+      actor: RequestActorContext,
       query: ListPromptConfigsQuery
     ): Promise<OffsetPageResult<PromptConfigDto>> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -52,19 +57,19 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
     },
 
     async getPromptConfigById(
-      actor: PromptActorContext,
+      actor: RequestActorContext,
       promptId: string
     ): Promise<PromptConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      return toPromptConfigDto(await requirePromptConfig(deps, promptId, actor.requestId))
+      return toPromptConfigDto(await requirePromptConfig(deps, promptId, actor.requestId ?? null))
     },
 
     async createPromptConfig(
-      actor: PromptActorContext,
+      actor: RequestActorContext,
       input: CreatePromptConfigInput
     ): Promise<PromptConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      await ensureDefaultLlmExists(deps, input.defaultLlmConfigId, actor.requestId)
+      await ensureDefaultLlmExists(deps, input.defaultLlmConfigId, actor.requestId ?? null)
 
       const duplicate = await deps.repository.findPromptConfigByVersion(
         input.version,
@@ -85,21 +90,15 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
           tx,
           actor.requestId ?? undefined
         )
-        await deps.repository.insertPromptAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'prompt_configs.created',
+            entityType: 'prompt_configs',
             entityId: inserted.id,
-            beforeState: null,
-            afterState: { version: inserted.version, isActive: inserted.isActive },
-            reason: null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            afterState: { version: inserted.version, isActive: inserted.isActive }
           },
-          tx,
-          actor.requestId ?? undefined
+          tx
         )
         return inserted
       })
@@ -109,18 +108,18 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
     },
 
     async updatePromptConfig(
-      actor: PromptActorContext,
+      actor: RequestActorContext,
       promptId: string,
       input: UpdatePromptConfigInput
     ): Promise<PromptConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requirePromptConfig(deps, promptId, actor.requestId)
+      const existing = await requirePromptConfig(deps, promptId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Konfigurasi prompt sudah dibekukan dan tidak dapat diubah')
       }
 
       if (input.defaultLlmConfigId !== undefined) {
-        await ensureDefaultLlmExists(deps, input.defaultLlmConfigId, actor.requestId)
+        await ensureDefaultLlmExists(deps, input.defaultLlmConfigId, actor.requestId ?? null)
       }
 
       if (input.version && input.version !== existing.version) {
@@ -144,21 +143,16 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
         if (!saved) {
           throw new NotFoundError('Konfigurasi prompt tidak ditemukan')
         }
-        await deps.repository.insertPromptAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'prompt_configs.updated',
+            entityType: 'prompt_configs',
             entityId: saved.id,
             beforeState: { version: existing.version, isActive: existing.isActive },
-            afterState: { version: saved.version, isActive: saved.isActive },
-            reason: null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            afterState: { version: saved.version, isActive: saved.isActive }
           },
-          tx,
-          actor.requestId ?? undefined
+          tx
         )
         return saved
       })
@@ -168,12 +162,12 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
     },
 
     async freezePromptConfig(
-      actor: PromptActorContext,
+      actor: RequestActorContext,
       promptId: string,
       input: FreezePromptConfigInput
     ): Promise<PromptConfigDto> {
       assertRolePermission(actor.actorRole, 'config:freeze')
-      const existing = await requirePromptConfig(deps, promptId, actor.requestId)
+      const existing = await requirePromptConfig(deps, promptId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ConflictError('Konfigurasi prompt sudah dibekukan sebelumnya')
       }
@@ -190,21 +184,17 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
         if (!saved) {
           throw new ConflictError('Konfigurasi prompt sudah dibekukan atau tidak tersedia')
         }
-        await deps.repository.insertPromptAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'prompt_configs.frozen',
+            entityType: 'prompt_configs',
             entityId: saved.id,
             beforeState: { isFrozen: false },
             afterState: { isFrozen: true, frozenAt: now.toISOString() },
-            reason: input.reason ?? null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            reason: input.reason ?? null
           },
-          tx,
-          actor.requestId ?? undefined
+          tx
         )
         return saved
       })
@@ -213,14 +203,46 @@ export function createPromptsService(customDeps?: Partial<PromptsServiceDeps>) {
       return toPromptConfigDto(frozen)
     },
 
+    async previewPromptAssembly(
+      actor: RequestActorContext,
+      promptId: string,
+      input: PreviewPromptAssemblyInput
+    ): Promise<AssembledPromptPreviewDto> {
+      assertRolePermission(actor.actorRole, 'config:manage')
+      const found = await requirePromptConfig(deps, promptId, actor.requestId ?? null)
+      const problem = {
+        title: input.problemTitle,
+        language: input.problemLanguage,
+        description: input.problemDescription,
+        starterCode: input.starterCode
+      }
+      const isControl = input.condition === 'control'
+      const directive = resolvePolicyDirective({
+        mode: isControl ? 'no_ceiling' : 'adaptive_ceiling',
+        lockedCeiling: isControl ? null : (input.lockedCeiling ?? 'HC0'),
+        allowDirectSolution: input.allowDirectSolution
+      })
+
+      return {
+        promptConfigId: found.id,
+        promptVersion: found.version,
+        condition: input.condition,
+        problemLanguage: input.problemLanguage,
+        stage1SystemPrompt: isControl ? null : assembleStage1SystemPrompt(found, problem),
+        responseSystemPrompt: isControl
+          ? assembleControlSystemPrompt(found, directive, problem)
+          : assembleStage2SystemPrompt(found, directive, problem)
+      }
+    },
+
     async softDeletePromptConfig(
-      actor: PromptActorContext,
+      actor: RequestActorContext,
       promptId: string,
       input: SoftDeletePromptConfigInput
     ): Promise<PromptArchiveResultDto> {
       assertRolePermission(actor.actorRole, 'trash:manage')
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requirePromptConfig(deps, promptId, actor.requestId)
+      const existing = await requirePromptConfig(deps, promptId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Konfigurasi prompt yang sudah dibekukan tidak dapat dihapus')
       }

@@ -10,6 +10,7 @@ import {
   readThroughVersionedCache,
   type VersionedCacheOps
 } from '@/server/cache/versioned'
+import { createConsentStudentService } from '@/server/modules/consent/consent.student.service'
 import { createProblemsService } from '@/server/modules/problems/problems.service'
 import { createPromptsRuntimeLookup } from '@/server/modules/prompts/prompts.helpers'
 import { createPromptsService } from '@/server/modules/prompts/prompts.service'
@@ -86,12 +87,12 @@ describe('versioned KV caching for prompts and problems', () => {
     const repository = {
       findPromptConfigById: vi.fn(async () => promptRow),
       findActiveDefaultPromptConfig: vi.fn(async () => promptRow),
-      freezePromptConfig: vi.fn(async () => ({ ...promptRow, isFrozen: true, frozenAt: NOW })),
-      insertPromptAuditLog: vi.fn(async () => {})
+      freezePromptConfig: vi.fn(async () => ({ ...promptRow, isFrozen: true, frozenAt: NOW }))
     }
     const lookup = createPromptsRuntimeLookup({ repository: repository as never, cacheOps: ops })
     const service = createPromptsService({
       repository: repository as never,
+      recordAuditLog: vi.fn(async () => {}),
       runInTransaction: async (fn) => await fn({} as never),
       now: () => NOW,
       clampLimit: () => 20,
@@ -144,19 +145,51 @@ describe('versioned KV caching for prompts and problems', () => {
     const repository = {
       listProblemsPaginated: vi.fn(async () => ({ rows: [problemRow], total: 1 })),
       findProblemById: vi.fn(async () => problemRow),
-      updateProblem: vi.fn(async () => ({ ...problemRow, title: 'Updated' })),
-      insertProblemAuditLog: vi.fn(async () => {})
+      updateProblem: vi.fn(async () => ({ ...problemRow, title: 'Updated' }))
     }
-    const consentRepository = {
-      findStudentExperimentGroup: vi.fn(async () => ({ experimentGroup: 'treatment' as const })),
-      findConsentProtocolById: vi.fn(async () => ({ id: 'cp-1', version: 'v1' })),
-      findActiveConsentProtocol: vi.fn(async () => ({ id: 'cp-1', version: 'v1' })),
-      hasAcceptedConsentRecord: vi.fn(async () => consentAccepted)
+    const consentProtocolRow = {
+      id: 'cp-1',
+      version: 'v1',
+      title: 'Consent',
+      contentMarkdown: 'Agree?',
+      isActive: true,
+      isFrozen: false,
+      frozenAt: null,
+      deletedAt: null,
+      createdAt: NOW,
+      updatedAt: NOW
     }
+    const consentRepo = {
+      findProtocolById: vi.fn(async () => consentProtocolRow),
+      findActiveDefaultProtocol: vi.fn(async () => consentProtocolRow)
+    }
+    const consentRecordsRepo = {
+      findUserExperimentGroup: vi.fn(async () => 'treatment' as const),
+      findConsentRecordByUserAndVersion: vi.fn(async () =>
+        consentAccepted
+          ? {
+              id: 'cr-1',
+              userId: '33333333-3333-4333-8333-333333333333',
+              consentProtocolId: 'cp-1',
+              protocolVersion: 'v1',
+              experimentGroupSnapshot: 'treatment' as const,
+              accepted: true,
+              consentedAt: NOW
+            }
+          : null
+      )
+    }
+    const consentStudent = createConsentStudentService({
+      repository: consentRepo as never,
+      recordsRepository: consentRecordsRepo as never,
+      resolveEffectiveConsentProtocolId: vi.fn(async () => 'cp-1'),
+      cacheOps: ops
+    })
     const service = createProblemsService({
       repository: repository as never,
-      consentRepository: consentRepository as never,
-      resolveEffectiveConsentProtocolId: vi.fn(async () => 'cp-1'),
+      recordAuditLog: vi.fn(async () => {}),
+      assertStudentHasAcceptedConsent: (params) =>
+        consentStudent.assertStudentHasAcceptedConsent(params),
       runInTransaction: async (fn) => await fn({} as never),
       now: () => NOW,
       clampLimit: () => 20,
@@ -177,7 +210,7 @@ describe('versioned KV caching for prompts and problems', () => {
     expect(Object.keys(first)).not.toContain('referenceSolution')
     expect(Object.keys(first)).not.toContain('referenceFaultLocation')
     expect(repository.findProblemById).toHaveBeenCalledTimes(1)
-    expect(consentRepository.findConsentProtocolById).toHaveBeenCalledTimes(1)
+    expect(consentRepo.findProtocolById).toHaveBeenCalledTimes(1)
 
     await service.listStudentProblems(student, { page: 1 })
     await service.listStudentProblems(student, { page: 1 })
@@ -187,6 +220,6 @@ describe('versioned KV caching for prompts and problems', () => {
     await expect(service.getStudentProblemById(student, problemRow.id)).rejects.toThrow(
       ForbiddenError
     )
-    expect(consentRepository.hasAcceptedConsentRecord).toHaveBeenCalledTimes(5)
+    expect(consentRecordsRepo.findConsentRecordByUserAndVersion).toHaveBeenCalledTimes(5)
   })
 })

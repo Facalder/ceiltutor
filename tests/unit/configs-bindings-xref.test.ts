@@ -3,11 +3,11 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { createConfigsBindingsService } from '@/server/modules/configs/configs.bindings.service'
-import type { ConfigActorContext } from '@/server/modules/configs/configs.types'
 import { createConfigBindingSchema } from '@/shared/configs'
 
-const ADMIN_ACTOR: ConfigActorContext = {
+const ADMIN_ACTOR: RequestActorContext = {
   actorId: '11111111-1111-4111-8111-111111111111',
   actorRole: 'admin',
   requestId: 'req-xref-1',
@@ -55,8 +55,12 @@ describe('configs bindings cross-reference validation', () => {
         updateConfigBinding: vi.fn(async (_id, patch) => patch)
       } as never,
       runInTransaction: async (fn) => await fn({} as never),
-      setCache: vi.fn(async () => {}),
-      getCache: async <T>() => 'v1' as T
+      recordAuditLog: vi.fn(async () => {}),
+      cacheOps: {
+        setCache: vi.fn(async () => {}),
+        getCache: async <T>() => 'v1' as T,
+        newVersionToken: () => 'v2'
+      }
     })
 
     await expect(

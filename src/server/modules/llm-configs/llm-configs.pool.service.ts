@@ -1,30 +1,17 @@
 import 'server-only'
-import { ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
-import { buildCursorPage, type CursorPageResult } from '@/server/db/pagination'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
+import {
+  buildCursorPage,
+  type CursorPageResult,
+  decodeTimestampIdCursor
+} from '@/server/db/pagination'
 import type { ListLlmCallLogsQuery, LlmCallLogDto } from '@/shared/llm'
-import { getDefaultLlmConfigsServiceDeps, type LlmConfigsServiceDeps } from './llm-configs.helpers'
-import { toLlmCallLogDto } from './llm-configs.mapper'
-import type {
-  InsertLlmCallLogInput,
-  LlmActorContext,
-  LlmConfigRowRecord
-} from './llm-configs.types'
-
-function decodeCallLogCursor(cursor?: string): { createdAt?: Date; id?: string } {
-  if (!cursor) {
-    return {}
-  }
-  const [iso, id] = cursor.split('|')
-  if (!iso || !id) {
-    throw new ValidationError('Cursor pagination tidak valid')
-  }
-  const parsedDate = new Date(iso)
-  if (Number.isNaN(parsedDate.getTime())) {
-    throw new ValidationError('Cursor waktu pagination tidak valid')
-  }
-  return { createdAt: parsedDate, id }
-}
+import {
+  getDefaultLlmConfigsServiceDeps,
+  type LlmConfigsServiceDeps,
+  toLlmCallLogDto
+} from './llm-configs.helpers'
+import type { InsertLlmCallLogInput, LlmConfigRowRecord } from './llm-configs.types'
 
 export function createLlmConfigsPoolService(customDeps?: Partial<LlmConfigsServiceDeps>) {
   const deps: LlmConfigsServiceDeps = {
@@ -34,16 +21,16 @@ export function createLlmConfigsPoolService(customDeps?: Partial<LlmConfigsServi
 
   return {
     async listLlmCallLogs(
-      actor: LlmActorContext,
+      actor: RequestActorContext,
       query: ListLlmCallLogsQuery
     ): Promise<CursorPageResult<LlmCallLogDto>> {
       assertRolePermission(actor.actorRole, 'config:manage')
       const limit = deps.clampLimit(query.limit)
-      const cursor = decodeCallLogCursor(query.cursor)
+      const cursor = decodeTimestampIdCursor(query.cursor, 'call logs')
       const rows = await deps.logsRepository.listLlmCallLogsCursor(
         {
           limit,
-          cursorCreatedAt: cursor.createdAt,
+          cursorCreatedAt: cursor.timestamp,
           cursorId: cursor.id,
           sessionId: query.sessionId,
           stage: query.stage,

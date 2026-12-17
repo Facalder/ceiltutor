@@ -1,6 +1,6 @@
 import 'server-only'
 import { NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { evaluateHintCeilingPolicy, resolvePolicyDirective } from '@/server/policy'
 import type {
   EffectivePolicyResolutionDto,
@@ -8,28 +8,36 @@ import type {
   SimulatePolicyInput
 } from '@/shared/configs'
 import { createEmptyProcessEvidence } from '@/shared/policy'
-import { type ConfigsServiceDeps, getDefaultConfigsServiceDeps } from './configs.helpers'
-import { toPolicyConfigDto } from './configs.mapper'
-import type { ConfigActorContext } from './configs.types'
+import { configsBindingsService } from './configs.bindings.service'
+import {
+  type ConfigsServiceDeps,
+  getDefaultConfigsServiceDeps,
+  toPolicyConfigDto
+} from './configs.helpers'
 
-export function createConfigsSimulationService(customDeps?: Partial<ConfigsServiceDeps>) {
-  const deps: ConfigsServiceDeps = {
+export interface ConfigsSimulationServiceDeps extends ConfigsServiceDeps {
+  resolveEffectivePolicy: (
+    context: {
+      sessionId?: string | null
+      labSessionId?: string | null
+      condition?: SimulatePolicyInput['condition'] | null
+    },
+    requestId?: string | null
+  ) => Promise<EffectivePolicyResolutionDto>
+}
+
+export function createConfigsSimulationService(customDeps?: Partial<ConfigsSimulationServiceDeps>) {
+  const deps: ConfigsSimulationServiceDeps = {
     ...getDefaultConfigsServiceDeps(),
+    resolveEffectivePolicy: (ctx, reqId) =>
+      configsBindingsService.resolveEffectivePolicy(ctx, reqId),
     ...customDeps
   }
 
   return {
     async simulatePolicy(
-      actor: ConfigActorContext,
-      input: SimulatePolicyInput,
-      resolveEffectiveFn: (
-        context: {
-          sessionId?: string | null
-          labSessionId?: string | null
-          condition?: SimulatePolicyInput['condition'] | null
-        },
-        requestId?: string | null
-      ) => Promise<EffectivePolicyResolutionDto>
+      actor: RequestActorContext,
+      input: SimulatePolicyInput
     ): Promise<PolicySimulationResultDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
 
@@ -46,7 +54,7 @@ export function createConfigsSimulationService(customDeps?: Partial<ConfigsServi
         }
         policyConfig = toPolicyConfigDto(found)
       } else {
-        const resolved = await resolveEffectiveFn(
+        const resolved = await deps.resolveEffectivePolicy(
           {
             sessionId: input.sessionId,
             labSessionId: input.labSessionId,

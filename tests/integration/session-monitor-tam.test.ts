@@ -6,7 +6,6 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createSessionMonitorController } from '@/server/modules/session-monitor/session-monitor.controller'
@@ -192,15 +191,13 @@ function buildTestApp() {
     enableSessionResolution: false,
     sessionMonitorRouteController: createSessionMonitorController({
       service: fakeMonitor,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     }),
     tamRouteController: createTamController({
       service: fakeTamAdmin,
       opsService: fakeTamOps,
       studentService: fakeTamStudent,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     })
   })
 }

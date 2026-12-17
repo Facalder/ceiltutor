@@ -1,16 +1,27 @@
 import 'server-only'
-import { NotFoundError, ForbiddenError } from '@/server/api/errors'
+import { ForbiddenError, NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
 import { activityEventsService } from '@/server/modules/activity-events/activity-events.service'
 import { configsBindingsService } from '@/server/modules/configs/configs.bindings.service'
 import { consentStudentService } from '@/server/modules/consent/consent.student.service'
+import { toStudentProblemDto } from '@/server/modules/problems/problems.helpers'
 import { promptsRuntimeLookup } from '@/server/modules/prompts/prompts.helpers'
 import type { EffectivePolicyResolutionDto } from '@/shared/configs'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
+import type {
+  StudentChatTurnDto,
+  StudentTutorSessionDetailDto,
+  StudentTutorSessionSummaryDto
+} from '@/shared/tutor-sessions'
 import { tutorSessionsRepository } from './tutor-sessions.repository'
-import type { TutorSessionActorContext } from './tutor-sessions.types'
+import type {
+  TutorSessionProblemRecord,
+  TutorSessionRowRecord,
+  TutorSessionTurnRow
+} from './tutor-sessions.types'
 
 export interface TutorSessionsServiceDeps {
   repository: typeof tutorSessionsRepository
@@ -48,20 +59,15 @@ async function defaultResolvePromptConfigId(
   preferredPromptId: string | null,
   requestId: string | null
 ): Promise<string> {
-  if (preferredPromptId) {
-    const bound = await promptsRuntimeLookup.findPromptConfigByIdCached(
-      preferredPromptId,
-      requestId
-    )
-    if (bound && bound.isActive) {
-      return bound.id
-    }
-  }
-  const fallback = await promptsRuntimeLookup.findActiveDefaultPromptConfigCached(requestId)
-  if (!fallback) {
+  const resolved = await promptsRuntimeLookup.resolvePromptConfig({
+    boundId: preferredPromptId,
+    requireActiveOnBound: true,
+    requestId
+  })
+  if (!resolved) {
     throw new NotFoundError('Belum ada konfigurasi prompt aktif yang tersedia')
   }
-  return fallback.id
+  return resolved.id
 }
 
 export function getDefaultTutorSessionsServiceDeps(): TutorSessionsServiceDeps {
@@ -81,9 +87,54 @@ export function getDefaultTutorSessionsServiceDeps(): TutorSessionsServiceDeps {
   }
 }
 
+export function toStudentTutorSessionSummaryDto(
+  row: TutorSessionRowRecord,
+  problemMeta: { code: string; title: string }
+): StudentTutorSessionSummaryDto {
+  return {
+    id: row.id,
+    problemId: row.problemId,
+    problemCode: problemMeta.code,
+    problemVersion: row.problemVersion,
+    problemTitle: problemMeta.title,
+    language: row.language,
+    meetingNumber: row.meetingNumber,
+    status: row.status,
+    turnCount: row.turnCount,
+    startedAt: row.startedAt.toISOString(),
+    lastActivityAt: row.lastActivityAt.toISOString(),
+    endedAt: row.endedAt?.toISOString() ?? null
+  }
+}
+
+export function toStudentChatTurnDto(row: TutorSessionTurnRow): StudentChatTurnDto {
+  return {
+    turnId: row.id,
+    turnIndex: row.turnIndex,
+    studentMessage: row.studentMessage,
+    tutorResponse: row.tutorResponse,
+    createdAt: row.createdAt.toISOString()
+  }
+}
+
+export function toStudentTutorSessionDetailDto(params: {
+  session: TutorSessionRowRecord
+  problem: TutorSessionProblemRecord
+  turns: TutorSessionTurnRow[]
+}): StudentTutorSessionDetailDto {
+  return {
+    session: toStudentTutorSessionSummaryDto(params.session, {
+      code: params.problem.code,
+      title: params.problem.title
+    }),
+    problem: toStudentProblemDto(params.problem),
+    turns: params.turns.map(toStudentChatTurnDto)
+  }
+}
+
 export async function assertLabSessionAllowsProblem(
   deps: TutorSessionsServiceDeps,
-  actor: TutorSessionActorContext,
+  actor: RequestActorContext,
   problemMeetingNumber: number
 ): Promise<void> {
   if (!actor.labSessionId) {

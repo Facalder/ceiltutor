@@ -21,19 +21,22 @@ export function formatProblemContextBlock(problem: PromptProblemContext): string
   ].join('\n')
 }
 
-function injectProblemContext(template: string, problemBlock: string): string {
-  if (template.includes(PROMPT_PLACEHOLDER_PROBLEM_CONTEXT)) {
-    return template.replaceAll(PROMPT_PLACEHOLDER_PROBLEM_CONTEXT, problemBlock)
+function injectPlaceholder(template: string, placeholder: string, block: string): string {
+  if (template.includes(placeholder)) {
+    return template.replaceAll(placeholder, block)
   }
-  return `${template.trim()}\n\n${problemBlock}`
+  return `${template.trim()}\n\n${block}`
 }
 
 export function assembleStage1SystemPrompt(
   promptConfig: Pick<PromptConfigRowRecord, 'stage1SystemPrompt'>,
   problem: PromptProblemContext
 ): string {
-  const problemBlock = formatProblemContextBlock(problem)
-  return injectProblemContext(promptConfig.stage1SystemPrompt, problemBlock)
+  return injectPlaceholder(
+    promptConfig.stage1SystemPrompt,
+    PROMPT_PLACEHOLDER_PROBLEM_CONTEXT,
+    formatProblemContextBlock(problem)
+  )
 }
 
 export function assembleStage2SystemPrompt(
@@ -41,19 +44,17 @@ export function assembleStage2SystemPrompt(
   directive: PolicyDirective,
   problem: PromptProblemContext
 ): string {
-  const problemBlock = formatProblemContextBlock(problem)
   const directiveBlock = `<HINT_CEILING_POLICY>\n${directive.systemPromptFragment}\n</HINT_CEILING_POLICY>`
-
-  const withDirective = promptConfig.stage2TreatmentPrompt.includes(
-    PROMPT_PLACEHOLDER_POLICY_DIRECTIVE
+  const withDirective = injectPlaceholder(
+    promptConfig.stage2TreatmentPrompt,
+    PROMPT_PLACEHOLDER_POLICY_DIRECTIVE,
+    directiveBlock
   )
-    ? promptConfig.stage2TreatmentPrompt.replaceAll(
-        PROMPT_PLACEHOLDER_POLICY_DIRECTIVE,
-        directiveBlock
-      )
-    : `${promptConfig.stage2TreatmentPrompt.trim()}\n\n${directiveBlock}`
-
-  return injectProblemContext(withDirective, problemBlock)
+  return injectPlaceholder(
+    withDirective,
+    PROMPT_PLACEHOLDER_PROBLEM_CONTEXT,
+    formatProblemContextBlock(problem)
+  )
 }
 
 export function assembleControlSystemPrompt(
@@ -61,17 +62,15 @@ export function assembleControlSystemPrompt(
   directive: PolicyDirective,
   problem: PromptProblemContext
 ): string {
-  const problemBlock = formatProblemContextBlock(problem)
   const directiveBlock = `<BASELINE_POLICY>\n${directive.systemPromptFragment}\n</BASELINE_POLICY>`
-
-  const withDirective = promptConfig.controlSystemPrompt.includes(
-    PROMPT_PLACEHOLDER_POLICY_DIRECTIVE
+  const withDirective = injectPlaceholder(
+    promptConfig.controlSystemPrompt,
+    PROMPT_PLACEHOLDER_POLICY_DIRECTIVE,
+    directiveBlock
   )
-    ? promptConfig.controlSystemPrompt.replaceAll(
-        PROMPT_PLACEHOLDER_POLICY_DIRECTIVE,
-        directiveBlock
-      )
-    : `${promptConfig.controlSystemPrompt.trim()}\n\n${directiveBlock}`
-
-  return injectProblemContext(withDirective, problemBlock)
+  return injectPlaceholder(
+    withDirective,
+    PROMPT_PLACEHOLDER_PROBLEM_CONTEXT,
+    formatProblemContextBlock(problem)
+  )
 }

@@ -45,8 +45,7 @@ describe('versioned KV caching for consent, tam, ratings, and trash', () => {
     const consentRepo = {
       findProtocolById: vi.fn(async () => protocol),
       findActiveDefaultProtocol: vi.fn(async () => protocol),
-      freezeProtocol: vi.fn(async () => ({ ...protocol, isFrozen: true })),
-      insertConsentAuditLog: vi.fn(async () => {})
+      freezeProtocol: vi.fn(async () => ({ ...protocol, isFrozen: true }))
     }
     const consentRecordsRepo = {
       findUserExperimentGroup: vi.fn(async () => 'treatment' as const),
@@ -55,6 +54,7 @@ describe('versioned KV caching for consent, tam, ratings, and trash', () => {
     const consentDeps = {
       repository: consentRepo as never,
       recordsRepository: consentRecordsRepo as never,
+      recordAuditLog: vi.fn(async () => {}),
       resolveEffectiveConsentProtocolId: vi.fn(async () => protocol.id),
       recordActivityEvent: vi.fn(async () => ({})),
       runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
@@ -116,8 +116,7 @@ describe('versioned KV caching for consent, tam, ratings, and trash', () => {
           displayOrder: 1,
           isRequired: true
         }
-      ]),
-      insertTamAuditLog: vi.fn(async () => {})
+      ])
     }
     const tamResponsesRepo = {
       findUserExperimentGroup: vi.fn(async () => 'control' as const),
@@ -130,6 +129,7 @@ describe('versioned KV caching for consent, tam, ratings, and trash', () => {
       responsesRepository: tamResponsesRepo as never,
       resolveEffectiveTamInstrumentId: vi.fn(async () => instrument.id),
       recordActivityEvent: vi.fn(async () => ({})),
+      recordAuditLog: vi.fn(async () => {}),
       runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
       now: () => NOW,
       clampLimit: () => 20,
@@ -167,9 +167,7 @@ describe('versioned KV caching for consent, tam, ratings, and trash', () => {
     }
     const ratingsService = createRatingsService({
       repository: ratingsRepo as never,
-      runInTransaction: async (fn) => await fn({} as never),
       clampLimit: () => 20,
-      getMaxPageLimit: () => 100,
       getPseudonymSecret: () => 'secret',
       cacheOps: ops
     })

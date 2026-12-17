@@ -1,6 +1,7 @@
 import 'server-only'
 import { NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
+import { bumpVersionedCacheToken, readThroughVersionedCache } from '@/server/cache/versioned'
 import {
   type ConfigResolutionContext,
   resolveEffectiveConfigSet
@@ -16,18 +17,17 @@ import type {
   SoftDeleteConfigBindingInput,
   UpdateConfigBindingInput
 } from '@/shared/configs'
+import type { ConfigBindingRowRecord } from './configs.types'
 import {
   assertValidBindingScopePair,
   buildPolicyResolutionCacheKey,
-  bumpResolutionCacheVersion,
+  CONFIG_RESOLUTION_VERSION_KEY,
   type ConfigsServiceDeps,
   getDefaultConfigsServiceDeps,
-  getResolutionCacheVersion,
-  recordConfigAudit,
+  toConfigBindingDto,
+  toPolicyConfigDto,
   validateBindingCrossReferences
 } from './configs.helpers'
-import { toConfigBindingDto, toPolicyConfigDto } from './configs.mapper'
-import type { ConfigActorContext, ConfigBindingRowRecord } from './configs.types'
 
 async function requireConfigBinding(
   deps: ConfigsServiceDeps,
@@ -54,7 +54,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
 
   return {
     async listConfigBindings(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       query: ListConfigBindingsQuery
     ): Promise<OffsetPageResult<ConfigBindingDto>> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -75,21 +75,21 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
     },
 
     async getConfigBindingById(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       bindingId: string
     ): Promise<ConfigBindingDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      const found = await requireConfigBinding(deps, bindingId, actor.requestId)
+      const found = await requireConfigBinding(deps, bindingId, actor.requestId ?? null)
       return toConfigBindingDto(found)
     },
 
     async createConfigBinding(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       input: CreateConfigBindingInput
     ): Promise<ConfigBindingDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
       assertValidBindingScopePair(input.scopeType, input.scopeTargetId)
-      await validateBindingCrossReferences(deps, input, actor.requestId)
+      await validateBindingCrossReferences(deps, input, actor.requestId ?? null)
 
       const created = await deps.runInTransaction(async (tx) => {
         const inserted = await deps.bindingsRepository.insertConfigBinding(
@@ -101,31 +101,34 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
           tx,
           actor.requestId ?? undefined
         )
-        await recordConfigAudit(deps, tx, actor, {
-          action: 'config_bindings.created',
-          entityType: 'config_bindings',
-          entityId: inserted.id,
-          beforeState: null,
-          afterState: {
-            scopeType: inserted.scopeType,
-            targetCondition: inserted.targetCondition,
-            policyConfigId: inserted.policyConfigId
-          }
-        })
+        await deps.recordAuditLog(
+          actor,
+          {
+            action: 'config_bindings.created',
+            entityType: 'config_bindings',
+            entityId: inserted.id,
+            afterState: {
+              scopeType: inserted.scopeType,
+              targetCondition: inserted.targetCondition,
+              policyConfigId: inserted.policyConfigId
+            }
+          },
+          tx
+        )
         return inserted
       })
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return toConfigBindingDto(created)
     },
 
     async updateConfigBinding(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       bindingId: string,
       input: UpdateConfigBindingInput
     ): Promise<ConfigBindingDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requireConfigBinding(deps, bindingId, actor.requestId)
+      const existing = await requireConfigBinding(deps, bindingId, actor.requestId ?? null)
 
       const nextScopeType = input.scopeType ?? existing.scopeType
       const nextScopeTargetId =
@@ -143,7 +146,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
           tamInstrumentId: input.tamInstrumentId,
           consentProtocolId: input.consentProtocolId
         },
-        actor.requestId
+        actor.requestId ?? null
       )
 
       const updated = await deps.runInTransaction(async (tx) => {
@@ -159,36 +162,40 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
         if (!saved) {
           throw new NotFoundError('Config binding tidak ditemukan')
         }
-        await recordConfigAudit(deps, tx, actor, {
-          action: 'config_bindings.updated',
-          entityType: 'config_bindings',
-          entityId: saved.id,
-          beforeState: {
-            scopeType: existing.scopeType,
-            policyConfigId: existing.policyConfigId,
-            isActive: existing.isActive
+        await deps.recordAuditLog(
+          actor,
+          {
+            action: 'config_bindings.updated',
+            entityType: 'config_bindings',
+            entityId: saved.id,
+            beforeState: {
+              scopeType: existing.scopeType,
+              policyConfigId: existing.policyConfigId,
+              isActive: existing.isActive
+            },
+            afterState: {
+              scopeType: saved.scopeType,
+              policyConfigId: saved.policyConfigId,
+              isActive: saved.isActive
+            }
           },
-          afterState: {
-            scopeType: saved.scopeType,
-            policyConfigId: saved.policyConfigId,
-            isActive: saved.isActive
-          }
-        })
+          tx
+        )
         return saved
       })
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return toConfigBindingDto(updated)
     },
 
     async softDeleteConfigBinding(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       bindingId: string,
       input: SoftDeleteConfigBindingInput
     ): Promise<ConfigArchiveResultDto> {
       assertRolePermission(actor.actorRole, 'trash:manage')
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requireConfigBinding(deps, bindingId, actor.requestId)
+      const existing = await requireConfigBinding(deps, bindingId, actor.requestId ?? null)
 
       const archived = await deps.runInTransaction(
         async (tx) =>
@@ -204,7 +211,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
           )
       )
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return {
         id: existing.id,
         archiveId: archived.archiveId,
@@ -216,57 +223,59 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
       context: ConfigResolutionContext,
       requestId: string | null = null
     ): Promise<EffectivePolicyResolutionDto> {
-      const version = await getResolutionCacheVersion(deps)
-      const cacheKey = buildPolicyResolutionCacheKey(version, context)
-      const cached = await deps.getCache<EffectivePolicyResolutionDto>(cacheKey)
-      if (cached) {
-        return cached
-      }
-
-      const candidates = await deps.bindingsRepository.listActiveCandidateBindings(
-        deps.getMaxPageLimit(),
-        undefined,
-        requestId ?? undefined
-      )
-      const resolvedSet = resolveEffectiveConfigSet(candidates, context)
-
-      const boundPolicy = resolvedSet.policyConfigId
-        ? await deps.policyRepository.findPolicyConfigById(
-            resolvedSet.policyConfigId,
-            false,
+      const resolved = await readThroughVersionedCache({
+        versionKey: CONFIG_RESOLUTION_VERSION_KEY,
+        buildKey: (version) => buildPolicyResolutionCacheKey(version, context),
+        ops: deps.cacheOps,
+        loader: async () => {
+          const candidates = await deps.bindingsRepository.listActiveCandidateBindings(
+            deps.getMaxPageLimit(),
             undefined,
             requestId ?? undefined
           )
-        : null
+          const resolvedSet = resolveEffectiveConfigSet(candidates, context)
 
-      const policyRow =
-        boundPolicy ??
-        (await deps.policyRepository.findActiveDefaultPolicyConfig(
-          undefined,
-          requestId ?? undefined
-        ))
+          const boundPolicy = resolvedSet.policyConfigId
+            ? await deps.policyRepository.findPolicyConfigById(
+                resolvedSet.policyConfigId,
+                false,
+                undefined,
+                requestId ?? undefined
+              )
+            : null
 
-      if (!policyRow) {
+          const policyRow =
+            boundPolicy ??
+            (await deps.policyRepository.findActiveDefaultPolicyConfig(
+              undefined,
+              requestId ?? undefined
+            ))
+
+          if (!policyRow) {
+            throw new NotFoundError('Belum ada konfigurasi policy aktif yang tersedia')
+          }
+
+          return {
+            policyConfig: toPolicyConfigDto(policyRow),
+            matchedBindingIds: resolvedSet.matchedBindingIds,
+            resolvedFromFallback: boundPolicy === null,
+            promptConfigId: resolvedSet.promptConfigId,
+            llmConfigId: resolvedSet.llmConfigId,
+            tamInstrumentId: resolvedSet.tamInstrumentId,
+            consentProtocolId: resolvedSet.consentProtocolId,
+            extraOverrides: resolvedSet.extraOverrides
+          }
+        }
+      })
+
+      if (!resolved) {
         throw new NotFoundError('Belum ada konfigurasi policy aktif yang tersedia')
       }
-
-      const payload: EffectivePolicyResolutionDto = {
-        policyConfig: toPolicyConfigDto(policyRow),
-        matchedBindingIds: resolvedSet.matchedBindingIds,
-        resolvedFromFallback: boundPolicy === null,
-        promptConfigId: resolvedSet.promptConfigId,
-        llmConfigId: resolvedSet.llmConfigId,
-        tamInstrumentId: resolvedSet.tamInstrumentId,
-        consentProtocolId: resolvedSet.consentProtocolId,
-        extraOverrides: resolvedSet.extraOverrides
-      }
-
-      await deps.setCache(cacheKey, payload)
-      return payload
+      return resolved
     },
 
     async previewEffectivePolicy(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       query: ResolvePolicyPreviewQuery
     ): Promise<EffectivePolicyResolutionDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -276,7 +285,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
           labSessionId: query.labSessionId,
           condition: query.condition
         },
-        actor.requestId
+        actor.requestId ?? null
       )
     }
   }

@@ -1,69 +1,37 @@
 import 'server-only'
-import type {
-  ExperimentGroup,
-  HintCeiling,
-  ProgrammingLanguage,
-  SessionStatus,
-  UserRole
-} from '@/shared/constants'
-import type { ProcessEvidence } from '@/shared/policy'
+import type { chatTurns, problems, tutorSessions } from '@/server/db/schema'
+import type { CachedPromptConfigRecord } from '@/server/modules/prompts/prompts.types'
 
-export interface ChatActorContext {
-  actorId: string
-  actorRole: UserRole
-  labSessionId: string | null
-  requestId: string | null
+export type ChatSessionContextRow = Pick<
+  typeof tutorSessions.$inferSelect,
+  | 'id'
+  | 'userId'
+  | 'problemId'
+  | 'labSessionId'
+  | 'policyConfigId'
+  | 'promptConfigId'
+  | 'condition'
+  | 'currentCeiling'
+  | 'cumulativeEvidence'
+  | 'turnCount'
+  | 'status'
+> & {
+  problemTitle: (typeof problems.$inferSelect)['title']
+  problemLanguage: (typeof problems.$inferSelect)['language']
+  problemDescription: (typeof problems.$inferSelect)['description']
+  problemStarterCode: (typeof problems.$inferSelect)['starterCode']
 }
 
-export interface ChatSessionContextRow {
-  id: string
-  userId: string
-  problemId: string
-  labSessionId: string | null
-  policyConfigId: string | null
-  promptConfigId: string | null
-  condition: ExperimentGroup
-  currentCeiling: HintCeiling
-  cumulativeEvidence: ProcessEvidence
-  turnCount: number
-  status: SessionStatus
-  problemTitle: string
-  problemLanguage: ProgrammingLanguage
-  problemDescription: string
-  problemStarterCode: string
-}
+export type ChatHistoryTurnRow = Pick<
+  typeof chatTurns.$inferSelect,
+  'turnIndex' | 'studentMessage' | 'tutorResponse'
+>
 
-export interface ChatHistoryTurnRow {
-  turnIndex: number
-  studentMessage: string
-  tutorResponse: string
-}
+export type CommitChatTurnInput = Omit<
+  typeof chatTurns.$inferInsert,
+  'id' | 'blindCode' | 'createdAt'
+>
 
-export interface ChatPromptRecord {
-  id: string
-  version: string
-  defaultLlmConfigId: string | null
-  stage1SystemPrompt: string
-  stage2TreatmentPrompt: string
-  controlSystemPrompt: string
-}
+export type CommittedChatTurnRow = Pick<typeof chatTurns.$inferSelect, 'id' | 'createdAt'>
 
-export interface CommitChatTurnInput {
-  sessionId: string
-  turnIndex: number
-  studentMessage: string
-  extractedEvidence: ProcessEvidence | null
-  cumulativeEvidenceSnapshot: ProcessEvidence
-  previousCeiling: HintCeiling | null
-  lockedCeiling: HintCeiling | null
-  tutorResponse: string
-  promptConfigId: string
-  llmConfigId: string
-  modelId: string
-  latencyMs: number
-}
-
-export interface CommittedChatTurnRow {
-  id: string
-  createdAt: Date
-}
+export type ChatPromptRecord = Omit<CachedPromptConfigRecord, 'isActive'>
