@@ -1,188 +1,175 @@
-import ts from 'typescript'
-
-export interface ImportReference {
-  specifier: string
-  line: number
-  isTypeOnly: boolean
-}
-
-export interface FileAstFacts {
-  imports: ImportReference[]
-  hasUseServerLine: number | null
-  processEnvLine: number | null
-}
+import {
+  type BackendAstFacts,
+  collectBackendAstFacts,
+  matchesAnyPrefix,
+  matchesPrefix
+} from './backend-ast-facts'
 
 const PROCESS_ENV_ALLOWED_FILES = new Set([
   'src/server/env.ts',
   'src/shared/env.ts',
   'src/instrumentation.ts'
 ])
-
 const NON_SERVER_MODULE_PREFIXES = ['src/features/', 'src/lib/', 'src/shared/']
+const CONTROLLER_FORBIDDEN_PREFIXES = [
+  'drizzle-orm',
+  '@/server/db',
+  '@neondatabase/serverless',
+  '@/server/llm',
+  '@/server/policy'
+]
+const SERVICE_FORBIDDEN_PREFIXES = [
+  'hono',
+  '@hono',
+  '@/server/api/response',
+  '@/server/api/app',
+  '@/server/api/middleware'
+]
+const REPOSITORY_FORBIDDEN_PREFIXES = [
+  'hono',
+  '@hono',
+  '@/server/api',
+  '@/server/llm',
+  '@/server/policy'
+]
+const ALLOWED_COLOCATED_MODULE_TYPES = /^(Create[A-Z].*ControllerOptions|[A-Z].*Deps)$/
 
-function getLineNumber(sourceFile: ts.SourceFile, pos: number): number {
-  return sourceFile.getLineAndCharacterOfPosition(pos).line + 1
-}
-
-function collectAstFacts(filePath: string, content: string): FileAstFacts {
-  const kind =
-    filePath.endsWith('.tsx') || filePath.endsWith('.jsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS
-  const sourceFile = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, kind)
-  const imports: ImportReference[] = []
-  let hasUseServerLine: number | null = null
-  let processEnvLine: number | null = null
-
-  function visit(node: ts.Node): void {
-    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      imports.push({
-        specifier: node.moduleSpecifier.text,
-        line: getLineNumber(sourceFile, node.getStart(sourceFile)),
-        isTypeOnly: Boolean(node.importClause?.isTypeOnly)
-      })
-    } else if (
-      ts.isExportDeclaration(node) &&
-      node.moduleSpecifier &&
-      ts.isStringLiteral(node.moduleSpecifier)
-    ) {
-      imports.push({
-        specifier: node.moduleSpecifier.text,
-        line: getLineNumber(sourceFile, node.getStart(sourceFile)),
-        isTypeOnly: node.isTypeOnly
-      })
-    } else if (
-      ts.isCallExpression(node) &&
-      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-      node.arguments.length === 1 &&
-      ts.isStringLiteral(node.arguments[0])
-    ) {
-      imports.push({
-        specifier: node.arguments[0].text,
-        line: getLineNumber(sourceFile, node.getStart(sourceFile)),
-        isTypeOnly: false
-      })
-    }
-
-    if (
-      hasUseServerLine === null &&
-      ts.isExpressionStatement(node) &&
-      ts.isStringLiteral(node.expression) &&
-      node.expression.text === 'use server'
-    ) {
-      hasUseServerLine = getLineNumber(sourceFile, node.getStart(sourceFile))
-    }
-
-    if (
-      processEnvLine === null &&
-      ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'process' &&
-      node.name.text === 'env'
-    ) {
-      processEnvLine = getLineNumber(sourceFile, node.getStart(sourceFile))
-    }
-
-    ts.forEachChild(node, visit)
-  }
-
-  visit(sourceFile)
-  return { imports, hasUseServerLine, processEnvLine }
-}
-
-function matchesPrefix(specifier: string, prefix: string): boolean {
-  return specifier === prefix || specifier.startsWith(`${prefix}/`)
-}
-
-function isRepositoryImport(specifier: string): boolean {
+function isLayerImport(specifier: string, layer: 'repository' | 'service' | 'controller'): boolean {
+  const suffix = `.${layer}`
   return (
-    specifier.endsWith('.repository') ||
-    specifier.endsWith('.repository.ts') ||
-    specifier.includes('.repository/')
-  )
-}
-
-function isServiceImport(specifier: string): boolean {
-  return (
-    specifier.endsWith('.service') ||
-    specifier.endsWith('.service.ts') ||
-    specifier.includes('.service/')
-  )
-}
-
-function isControllerImport(specifier: string): boolean {
-  return (
-    specifier.endsWith('.controller') ||
-    specifier.endsWith('.controller.ts') ||
-    specifier.includes('.controller/')
+    specifier.endsWith(suffix) ||
+    specifier.endsWith(`${suffix}.ts`) ||
+    specifier.includes(`${suffix}/`)
   )
 }
 
 function isUnisolatedAiSdkImport(specifier: string): boolean {
   return (
-    specifier === 'ai' ||
-    specifier.startsWith('ai/') ||
+    matchesPrefix(specifier, 'ai') ||
     matchesPrefix(specifier, '@ai-sdk') ||
     matchesPrefix(specifier, '@google/genai')
   )
 }
 
-function checkControllerImports(filePath: string, imports: ImportReference[]): string[] {
+function checkControllerRules(normalized: string, facts: BackendAstFacts): string[] {
   const violations: string[] = []
-  for (const item of imports) {
+  for (const item of facts.imports) {
     const forbidden =
-      matchesPrefix(item.specifier, 'drizzle-orm') ||
-      matchesPrefix(item.specifier, '@/server/db') ||
-      matchesPrefix(item.specifier, '@neondatabase/serverless') ||
+      matchesAnyPrefix(item.specifier, CONTROLLER_FORBIDDEN_PREFIXES) ||
       isUnisolatedAiSdkImport(item.specifier) ||
-      matchesPrefix(item.specifier, '@/server/llm') ||
-      matchesPrefix(item.specifier, '@/server/policy') ||
-      isRepositoryImport(item.specifier)
+      isLayerImport(item.specifier, 'repository')
     if (forbidden) {
       violations.push(
-        `${filePath}:${item.line}: controller dilarang mengimpor '${item.specifier}' (gunakan service layer)`
+        `${normalized}:${item.line}: controller dilarang mengimpor '${item.specifier}' (gunakan service layer)`
       )
+    }
+  }
+  for (const line of facts.rawReqJsonLines) {
+    violations.push(
+      `${normalized}:${line}: controller wajib memakai zValidator, dilarang c.req.json()`
+    )
+  }
+  for (const line of facts.localExtractActorLines) {
+    violations.push(
+      `${normalized}:${line}: dilarang membuat extractActor lokal, gunakan extractRequestActor`
+    )
+  }
+  for (const line of facts.requirePermissionMiddlewareLines) {
+    violations.push(
+      `${normalized}:${line}: dilarang menyuntikkan requirePermissionMiddleware, gunakan requirePermission langsung`
+    )
+  }
+  return violations
+}
+
+function checkModuleLayerRules(normalized: string, facts: BackendAstFacts): string[] {
+  if (normalized.endsWith('.controller.ts')) {
+    return checkControllerRules(normalized, facts)
+  }
+
+  const violations: string[] = []
+  if (normalized.endsWith('.service.ts')) {
+    for (const item of facts.imports) {
+      if (
+        matchesAnyPrefix(item.specifier, SERVICE_FORBIDDEN_PREFIXES) ||
+        isLayerImport(item.specifier, 'controller')
+      ) {
+        violations.push(
+          `${normalized}:${item.line}: service dilarang mengimpor '${item.specifier}' (service harus framework-agnostic)`
+        )
+      }
+    }
+  } else if (normalized.endsWith('.repository.ts')) {
+    for (const item of facts.imports) {
+      const forbidden =
+        matchesAnyPrefix(item.specifier, REPOSITORY_FORBIDDEN_PREFIXES) ||
+        isUnisolatedAiSdkImport(item.specifier) ||
+        isLayerImport(item.specifier, 'service') ||
+        isLayerImport(item.specifier, 'controller')
+      if (forbidden) {
+        violations.push(
+          `${normalized}:${item.line}: repository dilarang mengimpor '${item.specifier}' (repository hanya akses DB)`
+        )
+      }
     }
   }
   return violations
 }
 
-function checkServiceImports(filePath: string, imports: ImportReference[]): string[] {
+function checkModuleRules(normalized: string, facts: BackendAstFacts): string[] {
   const violations: string[] = []
-  for (const item of imports) {
-    const forbidden =
-      matchesPrefix(item.specifier, 'hono') ||
-      matchesPrefix(item.specifier, '@hono') ||
-      matchesPrefix(item.specifier, '@/server/api/response') ||
-      matchesPrefix(item.specifier, '@/server/api/app') ||
-      matchesPrefix(item.specifier, '@/server/api/middleware') ||
-      isControllerImport(item.specifier)
-    if (forbidden) {
-      violations.push(
-        `${filePath}:${item.line}: service dilarang mengimpor '${item.specifier}' (service harus framework-agnostic)`
-      )
-    }
-  }
-  return violations
-}
+  const currentModule = normalized.match(/^src\/server\/modules\/([^/]+)\//)?.[1]
 
-function checkRepositoryImports(filePath: string, imports: ImportReference[]): string[] {
-  const violations: string[] = []
-  for (const item of imports) {
-    const forbidden =
-      matchesPrefix(item.specifier, 'hono') ||
-      matchesPrefix(item.specifier, '@hono') ||
-      matchesPrefix(item.specifier, '@/server/api') ||
-      matchesPrefix(item.specifier, '@/server/llm') ||
-      isUnisolatedAiSdkImport(item.specifier) ||
-      matchesPrefix(item.specifier, '@/server/policy') ||
-      isServiceImport(item.specifier) ||
-      isControllerImport(item.specifier)
-    if (forbidden) {
+  for (const item of facts.imports) {
+    const crossRepo = item.specifier.match(/^@\/server\/modules\/([^/]+)\/[^/]+\.repository/)
+    if (crossRepo && crossRepo[1] !== currentModule) {
       violations.push(
-        `${filePath}:${item.line}: repository dilarang mengimpor '${item.specifier}' (repository hanya akses DB)`
+        `${normalized}:${item.line}: dilarang mengimpor repository lintas modul '${item.specifier}'`
+      )
+    }
+    const isDirectAudit =
+      item.specifier === '@/server/db/schema/audit-logs' ||
+      (item.specifier === '@/server/db/schema' && item.namedBindings.includes('auditLogs'))
+    const isAllowedAuditLogTarget =
+      normalized === 'src/server/modules/audit-logs/audit-logs.repository.ts' ||
+      (item.isTypeOnly && normalized === 'src/server/modules/audit-logs/audit-logs.types.ts')
+    if (isDirectAudit && !isAllowedAuditLogTarget) {
+      violations.push(
+        `${normalized}:${item.line}: dilarang mengakses tabel auditLogs langsung (gunakan insertAuditLog)`
       )
     }
   }
-  return violations
+
+  for (const item of facts.forbiddenInterfaceLines) {
+    violations.push(
+      `${normalized}:${item.line}: dilarang membuat interface abstrak '${item.name}' (gunakan plain object/DI sederhana)`
+    )
+  }
+
+  if (normalized.endsWith('.types.ts')) {
+    for (const line of facts.nonTypeRuntimeLines) {
+      violations.push(
+        `${normalized}:${line}: file *.types.ts hanya boleh berisi deklarasi tipe (import type, export type/interface)`
+      )
+    }
+    for (const item of facts.imports) {
+      if (matchesPrefix(item.specifier, 'hono') || matchesPrefix(item.specifier, '@hono')) {
+        violations.push(
+          `${normalized}:${item.line}: file *.types.ts dilarang mengimpor '${item.specifier}'`
+        )
+      }
+    }
+  } else {
+    for (const decl of facts.exportedTypeDecls) {
+      if (!ALLOWED_COLOCATED_MODULE_TYPES.test(decl.name)) {
+        violations.push(
+          `${normalized}:${decl.line}: deklarasi tipe '${decl.name}' wajib dipindahkan ke file <feature>.types.ts`
+        )
+      }
+    }
+  }
+
+  return [...violations, ...checkModuleLayerRules(normalized, facts)]
 }
 
 export function checkBackendPatternRules(filePath: string, content: string): string[] {
@@ -192,76 +179,61 @@ export function checkBackendPatternRules(filePath: string, content: string): str
   }
 
   const violations: string[] = []
-  const facts = collectAstFacts(normalized, content)
+  const facts = collectBackendAstFacts(normalized, content)
 
   if (facts.hasUseServerLine !== null) {
     violations.push(
       `${normalized}:${facts.hasUseServerLine}: dilarang menggunakan 'use server' (semua mutasi wajib lewat Hono API)`
     )
   }
-
   if (facts.processEnvLine !== null && !PROCESS_ENV_ALLOWED_FILES.has(normalized)) {
     violations.push(
       `${normalized}:${facts.processEnvLine}: dilarang mengakses process.env langsung (gunakan getEnv() atau getPublicEnv())`
     )
   }
 
-  if (NON_SERVER_MODULE_PREFIXES.some((prefix) => normalized.startsWith(prefix))) {
-    for (const item of facts.imports) {
-      if (matchesPrefix(item.specifier, '@/server') || item.specifier === 'server-only') {
-        violations.push(
-          `${normalized}:${item.line}: modul client/shared dilarang mengimpor '${item.specifier}'`
-        )
-      }
+  for (const item of facts.imports) {
+    if (matchesPrefix(item.specifier, 'hono/client')) {
+      violations.push(
+        `${normalized}:${item.line}: dilarang mengimpor 'hono/client' (gunakan apiClient tunggal)`
+      )
     }
-  }
-
-  if (normalized.startsWith('src/server/')) {
-    for (const item of facts.imports) {
-      if (
-        !item.isTypeOnly &&
-        (item.specifier === '@neondatabase/serverless' ||
-          item.specifier === 'drizzle-orm/neon-serverless') &&
-        normalized !== 'src/server/db/index.ts'
-      ) {
+    const nonServer = NON_SERVER_MODULE_PREFIXES.some((prefix) => normalized.startsWith(prefix))
+    if (
+      nonServer &&
+      (matchesPrefix(item.specifier, '@/server') || item.specifier === 'server-only')
+    ) {
+      violations.push(
+        `${normalized}:${item.line}: modul client/shared dilarang mengimpor '${item.specifier}'`
+      )
+    }
+    if (normalized.startsWith('src/server/') && !item.isTypeOnly) {
+      const isNeonPool =
+        item.specifier === '@neondatabase/serverless' ||
+        item.specifier === 'drizzle-orm/neon-serverless'
+      if (isNeonPool && normalized !== 'src/server/db/index.ts') {
         violations.push(
           `${normalized}:${item.line}: koneksi Pool/Drizzle hanya boleh dibuat di src/server/db/index.ts`
         )
       }
-
-      if (
-        !item.isTypeOnly &&
-        isUnisolatedAiSdkImport(item.specifier) &&
-        !normalized.startsWith('src/server/llm/')
-      ) {
+      if (isUnisolatedAiSdkImport(item.specifier) && !normalized.startsWith('src/server/llm/')) {
         violations.push(
           `${normalized}:${item.line}: SDK AI runtime (${item.specifier}) hanya boleh diimpor dari src/server/llm/`
         )
       }
     }
-  }
-
-  if (normalized.startsWith('src/server/api/')) {
-    for (const item of facts.imports) {
-      if (
-        matchesPrefix(item.specifier, 'drizzle-orm') ||
-        matchesPrefix(item.specifier, '@/server/db')
-      ) {
-        violations.push(
-          `${normalized}:${item.line}: layer api/ dilarang mengimpor '${item.specifier}'`
-        )
-      }
+    if (
+      normalized.startsWith('src/server/api/') &&
+      (matchesPrefix(item.specifier, 'drizzle-orm') || matchesPrefix(item.specifier, '@/server/db'))
+    ) {
+      violations.push(
+        `${normalized}:${item.line}: layer api/ dilarang mengimpor '${item.specifier}'`
+      )
     }
   }
 
   if (normalized.startsWith('src/server/modules/')) {
-    if (normalized.endsWith('.controller.ts')) {
-      violations.push(...checkControllerImports(normalized, facts.imports))
-    } else if (normalized.endsWith('.service.ts')) {
-      violations.push(...checkServiceImports(normalized, facts.imports))
-    } else if (normalized.endsWith('.repository.ts')) {
-      violations.push(...checkRepositoryImports(normalized, facts.imports))
-    }
+    violations.push(...checkModuleRules(normalized, facts))
   }
 
   return violations

@@ -2,6 +2,8 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import path from 'node:path'
 import ts from 'typescript'
 import { checkBackendPatternRules } from './backend-pattern-rules'
+import { checkComplexityRules } from './complexity-rules'
+import { checkFrontendPatternRules } from './frontend-pattern-rules'
 
 const MAX_LINES_PER_FILE = 300
 const SCAN_DIRS = ['src', 'tests', 'scripts']
@@ -85,6 +87,8 @@ function runChecks(): void {
     }
 
     violations.push(...checkBackendPatternRules(normalized, content))
+    violations.push(...checkFrontendPatternRules(normalized, content))
+    violations.push(...checkComplexityRules(normalized, content))
   }
 
   if (violations.length > 0) {
@@ -96,7 +100,7 @@ function runChecks(): void {
   }
 
   console.info(
-    `OK: ${files.length} file lolos pemeriksaan batas 300 LOC, zero comments, server-only, dan backend pattern.`
+    `OK: ${files.length} file lolos pemeriksaan batas 300 LOC, zero comments, server-only, backend/frontend pattern, dan complexity.`
   )
 }
 
