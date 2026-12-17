@@ -6,6 +6,7 @@ import {
   USER_ROLES,
   type UserRole
 } from '@/shared/constants'
+import { optionalRetentionDaysSchema } from '@/shared/zod-helpers'
 
 const optionalTrimmedReasonSchema = z.string().trim().min(3).max(500).optional()
 
@@ -136,8 +137,19 @@ export const resetStudentPinSchema = z.object({
   revokeActiveSession: z.boolean().default(true)
 })
 
+export const resetStaffPasswordSchema = z.object({
+  reason: z.string().trim().min(3, 'Alasan reset password minimal 3 karakter').max(500),
+  newPassword: staffPasswordSchema,
+  revokeActiveSession: z.boolean().default(true)
+})
+
+export const revokeUserSessionsSchema = z.object({
+  reason: z.string().trim().min(3, 'Alasan pencabutan sesi minimal 3 karakter').max(500)
+})
+
 export const softDeleteUserSchema = z.object({
-  reason: z.string().trim().min(3, 'Alasan penghapusan minimal 3 karakter').max(500)
+  reason: z.string().trim().min(3, 'Alasan penghapusan minimal 3 karakter').max(500),
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export const restoreUserSchema = z.object({
@@ -154,6 +166,8 @@ export type AssignExperimentGroupInput = z.infer<typeof assignExperimentGroupSch
 export type BanUserInput = z.infer<typeof banUserSchema>
 export type UnbanUserInput = z.infer<typeof unbanUserSchema>
 export type ResetStudentPinInput = z.infer<typeof resetStudentPinSchema>
+export type ResetStaffPasswordInput = z.infer<typeof resetStaffPasswordSchema>
+export type RevokeUserSessionsInput = z.infer<typeof revokeUserSessionsSchema>
 export type SoftDeleteUserInput = z.infer<typeof softDeleteUserSchema>
 export type RestoreUserInput = z.infer<typeof restoreUserSchema>
 
@@ -197,6 +211,18 @@ export interface ResetStudentPinResultDto {
   userId: string
   mode: 'revoked_for_reactivation' | 'temporary_pin_set'
   revokedSessionsCount: number
+}
+
+export interface ResetStaffPasswordResultDto {
+  userId: string
+  revokedSessionsCount: number
+  updatedAt: string
+}
+
+export interface RevokeUserSessionsResultDto {
+  userId: string
+  revokedSessionsCount: number
+  revokedAt: string
 }
 
 export interface UserArchiveActionResultDto {

@@ -73,6 +73,8 @@ function createStudentAuthHarness() {
     repository: {
       findActiveUserByNim: async () => currentStudent,
       findActiveStaffByEmail: async () => null,
+      findActiveStaffById: async () => null,
+      upsertStaffCredentialPassword: async () => {},
       findLabSessionByCode: async () => currentLab,
       findActiveCredentialByUserId: async () => activeCredential,
       createParticipantCredential: async (data) => {
@@ -101,6 +103,7 @@ function createStudentAuthHarness() {
       revokeSessionsByIds: async (ids, _revokedAt, reason) => {
         revokedCalls.push({ ids, reason })
       },
+      revokeOtherOpenSessions: async () => 0,
       touchSessionLastSeen: async () => {},
       insertSessionAccessLogs: async (entries) => {
         logs.push(...entries)

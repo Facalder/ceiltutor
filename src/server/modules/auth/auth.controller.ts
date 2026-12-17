@@ -7,12 +7,18 @@ import { jsonCreated, jsonOk } from '@/server/api/response'
 import type { AppEnv } from '@/server/api/types'
 import {
   extractAuthRequestMeta,
+  extractRequestActor,
   extractTrustedClientIp,
   requireAuth
 } from '@/server/auth/session-guard'
 import { getEnv } from '@/server/env'
 import { buildRateLimitMiddleware } from '@/server/rate-limit'
-import { staffLoginSchema, studentActivatePinSchema, studentLoginSchema } from '@/shared/auth'
+import {
+  changeOwnPasswordSchema,
+  staffLoginSchema,
+  studentActivatePinSchema,
+  studentLoginSchema
+} from '@/shared/auth'
 import { authService } from './auth.service'
 
 function sanitizeRateLimitPart(rawValue: string, maxLength: number): string {
@@ -168,6 +174,23 @@ export function createAuthController(options?: CreateAuthControllerOptions) {
       }
       return jsonOk(c, sessionData)
     })
+    .post(
+      '/change-password',
+      authGuard,
+      zValidator('json', changeOwnPasswordSchema, zodValidationHook),
+      async (c) => {
+        const sessionId = c.get('sessionId')
+        if (!sessionId) {
+          throw new UnauthorizedError()
+        }
+        const result = await service.changeOwnPassword(
+          extractRequestActor(c),
+          sessionId,
+          c.req.valid('json')
+        )
+        return jsonOk(c, result)
+      }
+    )
 }
 
 export const authController = createAuthController()

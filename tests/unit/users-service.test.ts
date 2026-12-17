@@ -8,6 +8,7 @@ import type { DbTransaction } from '@/server/db'
 import type { AuditLogEntry } from '@/server/db/audit'
 import type { UsersServiceDeps } from '@/server/modules/users/users.helpers'
 import type { UserRowRecord } from '@/server/modules/users/users.types'
+import { createUsersCredentialsService } from '@/server/modules/users/users.credentials.service'
 import { createUsersService } from '@/server/modules/users/users.service'
 
 const adminActor: RequestActorContext = {
@@ -172,6 +173,7 @@ function createUsersHarness() {
 
   return {
     service: createUsersService(deps),
+    credentials: createUsersCredentialsService(deps),
     studentRow,
     staffRow,
     auditEntries,
@@ -213,7 +215,7 @@ describe('users service role boundaries and operations', () => {
   it('allows moderator to reset student PIN only and supports both revoke and temporary PIN modes', async () => {
     const harness = createUsersHarness()
 
-    const revokedMode = await harness.service.resetStudentPin(
+    const revokedMode = await harness.credentials.resetStudentPin(
       moderatorActor,
       harness.studentRow.id,
       { reason: 'Lupa PIN di lab', revokeActiveSession: true }
@@ -226,7 +228,7 @@ describe('users service role boundaries and operations', () => {
     expect(harness.getRevokedCredCount()).toBe(1)
     expect(harness.getRevokedSessionCount()).toBe(1)
 
-    const tempPinMode = await harness.service.resetStudentPin(
+    const tempPinMode = await harness.credentials.resetStudentPin(
       moderatorActor,
       harness.studentRow.id,
       { reason: 'Bantuan perangkat baru', newPin: '654321', revokeActiveSession: false }
@@ -237,7 +239,7 @@ describe('users service role boundaries and operations', () => {
 
     harness.setLookupTarget(harness.staffRow)
     await expect(
-      harness.service.resetStudentPin(moderatorActor, harness.staffRow.id, {
+      harness.credentials.resetStudentPin(moderatorActor, harness.staffRow.id, {
         reason: 'Coba reset staf',
         revokeActiveSession: true
       })

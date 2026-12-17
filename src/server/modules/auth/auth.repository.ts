@@ -10,6 +10,19 @@ import type {
   AuthUserRecord
 } from './auth.types'
 
+const STAFF_ACCOUNT_SELECT_FIELDS = {
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  nim: user.nim,
+  experimentGroup: user.experimentGroup,
+  banned: user.banned,
+  banExpires: user.banExpires,
+  deletedAt: user.deletedAt,
+  passwordHash: account.password
+}
+
 export const authRepository = {
   async findActiveUserByNim(
     nim: string,
@@ -48,18 +61,7 @@ export const authRepository = {
       'auth.findActiveStaffByEmail',
       () =>
         executor
-          .select({
-            id: user.id,
-            name: user.name,
-            email: user.email,
-            role: user.role,
-            nim: user.nim,
-            experimentGroup: user.experimentGroup,
-            banned: user.banned,
-            banExpires: user.banExpires,
-            deletedAt: user.deletedAt,
-            passwordHash: account.password
-          })
+          .select(STAFF_ACCOUNT_SELECT_FIELDS)
           .from(user)
           .leftJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'credential')))
           .where(and(eq(user.email, email), isNull(user.deletedAt)))
@@ -67,6 +69,57 @@ export const authRepository = {
       { requestId }
     )
     return rows[0] ?? null
+  },
+
+  async findActiveStaffById(
+    userId: string,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<AuthStaffRecord | null> {
+    const rows = await measureDbQuery(
+      'auth.findActiveStaffById',
+      () =>
+        executor
+          .select(STAFF_ACCOUNT_SELECT_FIELDS)
+          .from(user)
+          .leftJoin(account, and(eq(account.userId, user.id), eq(account.providerId, 'credential')))
+          .where(and(eq(user.id, userId), isNull(user.deletedAt)))
+          .limit(1),
+      { requestId }
+    )
+    return rows[0] ?? null
+  },
+
+  async upsertStaffCredentialPassword(
+    userId: string,
+    passwordHash: string,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<void> {
+    const updated = await measureDbQuery(
+      'auth.upsertStaffCredentialPassword.update',
+      () =>
+        executor
+          .update(account)
+          .set({ password: passwordHash })
+          .where(and(eq(account.userId, userId), eq(account.providerId, 'credential')))
+          .returning({ id: account.id }),
+      { requestId }
+    )
+    if (updated.length > 0) {
+      return
+    }
+    await measureDbQuery(
+      'auth.upsertStaffCredentialPassword.insert',
+      () =>
+        executor.insert(account).values({
+          accountId: userId,
+          providerId: 'credential',
+          userId,
+          password: passwordHash
+        }),
+      { requestId }
+    )
   },
 
   async findLabSessionByCode(

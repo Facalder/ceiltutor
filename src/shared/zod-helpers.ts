@@ -20,6 +20,14 @@ export const optionalReasonSchema = z
   .max(500, 'Alasan maksimal 500 karakter')
   .optional()
 
+export const retentionDaysSchema = z
+  .number()
+  .int('Masa retensi harus berupa bilangan bulat')
+  .min(1, 'Masa retensi minimal 1 hari')
+  .max(3650, 'Masa retensi maksimal 3650 hari')
+
+export const optionalRetentionDaysSchema = retentionDaysSchema.optional()
+
 export const offsetPageQuerySchema = z.coerce
   .number()
   .int()

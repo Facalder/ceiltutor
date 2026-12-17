@@ -1,5 +1,4 @@
 import 'server-only'
-import { ForbiddenError, ValidationError } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
@@ -8,8 +7,6 @@ import type {
   ListModeratorStudentsQuery,
   ListUsersQuery,
   ModeratorStudentOpsDto,
-  ResetStudentPinInput,
-  ResetStudentPinResultDto,
   UpdateUserInput
 } from '@/shared/users'
 import {
@@ -219,77 +216,6 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
       })
 
       return await enrichAdminUserDto(deps, updated, deps.now(), actor.requestId)
-    },
-
-    async resetStudentPin(
-      actor: RequestActorContext,
-      userId: string,
-      input: ResetStudentPinInput
-    ): Promise<ResetStudentPinResultDto> {
-      assertRolePermission(actor.actorRole, 'credential:reset_pin')
-      const target = await requireActiveUser(deps, userId, actor.requestId)
-      if (target.role !== 'student') {
-        throw new ForbiddenError('Reset PIN hanya berlaku untuk akun mahasiswa')
-      }
-      if (!target.nim) {
-        throw new ValidationError('Akun mahasiswa belum memiliki NIM')
-      }
-
-      const now = deps.now()
-      const newPinHash = input.newPin ? await deps.hashSecret(input.newPin) : null
-
-      const revokedSessionsCount = await deps.runInTransaction(async (tx) => {
-        await deps.credentialsRepository.revokeActiveCredentialsForUser(
-          target.id,
-          now,
-          actor.actorId,
-          input.reason,
-          tx,
-          actor.requestId ?? undefined
-        )
-        if (newPinHash) {
-          await deps.credentialsRepository.insertParticipantCredential(
-            {
-              userId: target.id,
-              nim: target.nim!,
-              pinHash: newPinHash,
-              createdBy: actor.actorId,
-              now,
-              resetReason: input.reason
-            },
-            tx,
-            actor.requestId ?? undefined
-          )
-        }
-        const revokedSessions = input.revokeActiveSession
-          ? await deps.credentialsRepository.revokeOpenSessionsForUser(
-              target.id,
-              now,
-              actor.actorId,
-              'pin_reset',
-              tx,
-              actor.requestId ?? undefined
-            )
-          : 0
-
-        await recordUserAudit(deps, tx, actor, {
-          action: 'credential.pin_reset',
-          entityId: target.id,
-          beforeState: { nim: target.nim },
-          afterState: {
-            mode: newPinHash ? 'temporary_pin_set' : 'revoked_for_reactivation',
-            revokedSessionsCount: revokedSessions
-          },
-          reason: input.reason
-        })
-        return revokedSessions
-      })
-
-      return {
-        userId: target.id,
-        mode: newPinHash ? 'temporary_pin_set' : 'revoked_for_reactivation',
-        revokedSessionsCount
-      }
     }
   }
 }

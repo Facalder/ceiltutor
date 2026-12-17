@@ -90,6 +90,8 @@ describe('structured pino logger redaction', () => {
         tempPin: '555666',
         initialPin: '777888',
         initialPassword: 'staff-initial-password',
+        newPassword: 'staff-new-password',
+        currentPassword: 'staff-current-password',
         customSecret: 'extra-root-secret',
         nested: {
           GEMINI_API_KEY: 'gemini-secret',
@@ -126,6 +128,8 @@ describe('structured pino logger redaction', () => {
     expect(logged.tempPin).toBe('[MASKED]')
     expect(logged.initialPin).toBe('[MASKED]')
     expect(logged.initialPassword).toBe('[MASKED]')
+    expect(logged.newPassword).toBe('[MASKED]')
+    expect(logged.currentPassword).toBe('[MASKED]')
     expect(logged.customSecret).toBe('[MASKED]')
     expect(logged.safeField).toBe('visible-value')
 

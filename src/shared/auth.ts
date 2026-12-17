@@ -66,9 +66,21 @@ export const staffLoginSchema = z.object({
   ...deviceMetadataFields
 })
 
+export const changeOwnPasswordSchema = z
+  .object({
+    currentPassword: staffPasswordSchema,
+    newPassword: staffPasswordSchema,
+    revokeOtherSessions: z.boolean().default(true)
+  })
+  .refine((data) => data.currentPassword !== data.newPassword, {
+    path: ['newPassword'],
+    message: 'Kata sandi baru tidak boleh sama dengan kata sandi saat ini'
+  })
+
 export type StudentLoginInput = z.infer<typeof studentLoginSchema>
 export type StudentActivatePinInput = z.infer<typeof studentActivatePinSchema>
 export type StaffLoginInput = z.infer<typeof staffLoginSchema>
+export type ChangeOwnPasswordInput = z.infer<typeof changeOwnPasswordSchema>
 
 export interface AuthUserDto {
   id: string
@@ -92,4 +104,9 @@ export interface AuthSessionResponseDto {
 
 export interface LogoutResponseDto {
   loggedOut: true
+}
+
+export interface ChangePasswordResultDto {
+  changed: true
+  revokedSessionsCount: number
 }
