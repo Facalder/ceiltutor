@@ -6,21 +6,27 @@ import { jsonOk } from '@/server/api/response'
 import type { AppEnv } from '@/server/api/types'
 import { extractRequestActor, requireAuth, requirePermission } from '@/server/auth/session-guard'
 import {
+  bulkPurgeTrashSchema,
+  bulkRestoreTrashSchema,
   listTrashArchivesQuerySchema,
   purgeExpiredTrashSchema,
   purgeTrashArchiveSchema,
   restoreTrashArchiveSchema,
-  trashArchiveIdParamSchema
+  trashArchiveIdParamSchema,
+  updateTrashRetentionSchema
 } from '@/shared/trash'
+import { trashPurgeService } from './trash.purge.service'
 import { trashService } from './trash.service'
 
 export interface CreateTrashControllerOptions {
   service?: typeof trashService
+  purgeService?: typeof trashPurgeService
   requireAuthMiddleware?: MiddlewareHandler<AppEnv>
 }
 
 export function createTrashController(options?: CreateTrashControllerOptions) {
   const service = options?.service ?? trashService
+  const purge = options?.purgeService ?? trashPurgeService
   const authGuard = options?.requireAuthMiddleware ?? requireAuth
 
   return new Hono<AppEnv>()
@@ -31,6 +37,49 @@ export function createTrashController(options?: CreateTrashControllerOptions) {
       zValidator('query', listTrashArchivesQuerySchema, zodValidationHook),
       async (c) => {
         const result = await service.listTrashArchives(extractRequestActor(c), c.req.valid('query'))
+        return jsonOk(c, result)
+      }
+    )
+    .get('/summary', authGuard, requirePermission('trash:manage'), async (c) => {
+      const result = await service.getTrashSummary(extractRequestActor(c))
+      return jsonOk(c, result)
+    })
+    .post(
+      '/bulk-restore',
+      authGuard,
+      requirePermission('trash:restore'),
+      zValidator('json', bulkRestoreTrashSchema, zodValidationHook),
+      async (c) => {
+        const result = await service.bulkRestoreTrashArchives(
+          extractRequestActor(c),
+          c.req.valid('json')
+        )
+        return jsonOk(c, result)
+      }
+    )
+    .post(
+      '/bulk-purge',
+      authGuard,
+      requirePermission('trash:restore'),
+      zValidator('json', bulkPurgeTrashSchema, zodValidationHook),
+      async (c) => {
+        const result = await purge.bulkPurgeTrashArchives(
+          extractRequestActor(c),
+          c.req.valid('json')
+        )
+        return jsonOk(c, result)
+      }
+    )
+    .post(
+      '/purge-expired',
+      authGuard,
+      requirePermission('trash:restore'),
+      zValidator('json', purgeExpiredTrashSchema, zodValidationHook),
+      async (c) => {
+        const result = await purge.purgeExpiredTrashArchives(
+          extractRequestActor(c),
+          c.req.valid('json')
+        )
         return jsonOk(c, result)
       }
     )
@@ -47,14 +96,16 @@ export function createTrashController(options?: CreateTrashControllerOptions) {
         return jsonOk(c, result)
       }
     )
-    .post(
-      '/purge-expired',
+    .patch(
+      '/:archiveId/retention',
       authGuard,
-      requirePermission('trash:restore'),
-      zValidator('json', purgeExpiredTrashSchema, zodValidationHook),
+      requirePermission('trash:manage'),
+      zValidator('param', trashArchiveIdParamSchema, zodValidationHook),
+      zValidator('json', updateTrashRetentionSchema, zodValidationHook),
       async (c) => {
-        const result = await service.purgeExpiredTrashArchives(
+        const result = await service.updateArchiveRetention(
           extractRequestActor(c),
+          c.req.valid('param').archiveId,
           c.req.valid('json')
         )
         return jsonOk(c, result)
@@ -82,7 +133,7 @@ export function createTrashController(options?: CreateTrashControllerOptions) {
       zValidator('param', trashArchiveIdParamSchema, zodValidationHook),
       zValidator('json', purgeTrashArchiveSchema, zodValidationHook),
       async (c) => {
-        const result = await service.purgeTrashArchive(
+        const result = await purge.purgeTrashArchive(
           extractRequestActor(c),
           c.req.valid('param').archiveId,
           c.req.valid('json')

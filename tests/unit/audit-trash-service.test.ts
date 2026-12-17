@@ -8,6 +8,7 @@ import { toRedactedJsonSnapshot } from '@/server/db/redaction'
 import type { auditLogsRepository } from '@/server/modules/audit-logs/audit-logs.repository'
 import { createAuditLogsService } from '@/server/modules/audit-logs/audit-logs.service'
 import type { trashRepository } from '@/server/modules/trash/trash.repository'
+import { createTrashPurgeService } from '@/server/modules/trash/trash.purge.service'
 import { createTrashService } from '@/server/modules/trash/trash.service'
 
 const ADMIN_ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
@@ -20,26 +21,29 @@ describe('audit-logs and trash services', () => {
     const createdAt1 = new Date('2026-12-05T02:00:00.000Z')
     const createdAt2 = new Date('2026-12-05T01:00:00.000Z')
 
+    const baseAuditRow = {
+      id: RECORD_ID,
+      actorId: ADMIN_ID,
+      actorRole: 'admin' as const,
+      actorName: 'Admin Utama',
+      actorEmail: 'admin@ceiltutor.local',
+      action: 'problems.updated',
+      entityType: 'problems',
+      entityId: RECORD_ID,
+      beforeState: { title: 'Lama' },
+      afterState: { title: 'Baru' },
+      reason: 'Perbaikan soal',
+      requestId: 'req-audit-1',
+      ipAddress: '127.0.0.1',
+      userAgent: 'vitest',
+      createdAt: createdAt1
+    }
+
     const fakeAuditRepo: typeof auditLogsRepository = {
       listAuditLogsCursor: vi.fn(async () => [
+        baseAuditRow,
         {
-          id: RECORD_ID,
-          actorId: ADMIN_ID,
-          actorRole: 'admin' as const,
-          actorName: 'Admin Utama',
-          actorEmail: 'admin@ceiltutor.local',
-          action: 'problems.updated',
-          entityType: 'problems',
-          entityId: RECORD_ID,
-          beforeState: { title: 'Lama' },
-          afterState: { title: 'Baru' },
-          reason: 'Perbaikan soal',
-          requestId: 'req-audit-1',
-          ipAddress: '127.0.0.1',
-          userAgent: 'vitest',
-          createdAt: createdAt1
-        },
-        {
+          ...baseAuditRow,
           id: ARCHIVE_ID,
           actorId: null,
           actorRole: null,
@@ -48,36 +52,10 @@ describe('audit-logs and trash services', () => {
           action: 'system.cleanup',
           entityType: 'session',
           entityId: null,
-          beforeState: null,
-          afterState: null,
-          reason: null,
-          requestId: null,
-          ipAddress: null,
-          userAgent: null,
           createdAt: createdAt2
         }
       ]),
-      findAuditLogById: vi.fn(async (id) =>
-        id === RECORD_ID
-          ? {
-              id: RECORD_ID,
-              actorId: ADMIN_ID,
-              actorRole: 'admin' as const,
-              actorName: 'Admin Utama',
-              actorEmail: 'admin@ceiltutor.local',
-              action: 'problems.updated',
-              entityType: 'problems',
-              entityId: RECORD_ID,
-              beforeState: null,
-              afterState: null,
-              reason: null,
-              requestId: null,
-              ipAddress: null,
-              userAgent: null,
-              createdAt: createdAt1
-            }
-          : null
-      )
+      findAuditLogById: vi.fn(async (id) => (id === RECORD_ID ? baseAuditRow : null))
     }
 
     const service = createAuditLogsService({
@@ -166,24 +144,44 @@ describe('audit-logs and trash services', () => {
       restoredAt,
       restoredCascadeCount: 2
     }))
-    const purgeArchiveById = vi.fn(async () => true)
-    const purgeExpiredArchives = vi.fn(async () => 3)
+    const expiredIds = [
+      '33333333-3333-4333-8333-333333333333',
+      ARCHIVE_ID,
+      '44444444-4444-4444-8444-444444444444'
+    ]
+    const purgeRecord = vi.fn(async ({ archiveId }: { archiveId: string }) => {
+      if (archiveId === RECORD_ID) {
+        throw new ConflictError('Hanya arsip berstatus deleted yang dapat dibersihkan permanen')
+      }
+      return {
+        archiveId,
+        entityType: 'problems' as const,
+        recordId: RECORD_ID,
+        purgedAt: restoredAt
+      }
+    })
 
     const fakeTrashRepo: typeof trashRepository = {
       listArchivesCursor: vi.fn(async () => [deletedArchive]),
+      getTrashSummary: vi.fn(async () => ({ groups: [], expiredDeletedCount: 0 })),
       findArchiveById,
+      findArchivesByIds: vi.fn(async () => [deletedArchive]),
+      listExpiredArchiveIds: vi.fn(async () => expiredIds),
+      updateArchiveRetention: vi.fn(async () => null),
       restoreRecord,
-      purgeArchiveById,
-      purgeExpiredArchives
+      purgeRecord
     }
 
-    const service = createTrashService({
+    const deps = {
       repository: fakeTrashRepo,
-      runInTransaction: (fn) => fn({} as DbTransaction),
+      runInTransaction: (fn: (tx: DbTransaction) => Promise<unknown>) =>
+        fn({} as DbTransaction) as never,
       clampLimit: () => 20,
       getMaxBatchLimit: () => 100,
       now: () => restoredAt
-    })
+    }
+    const service = createTrashService(deps)
+    const purgeService = createTrashPurgeService(deps)
 
     const list = await service.listTrashArchives(
       { actorId: ADMIN_ID, actorRole: 'admin', requestId: 'req-t1' },
@@ -249,27 +247,28 @@ describe('audit-logs and trash services', () => {
       )
     ).rejects.toThrow(ConflictError)
 
-    const purged = await service.purgeTrashArchive(
+    const purged = await purgeService.purgeTrashArchive(
       { actorId: ADMIN_ID, actorRole: 'admin', requestId: 'req-p1' },
       ARCHIVE_ID,
-      { reason: 'Arsip kedaluwarsa' }
+      { mode: 'hard_delete', reason: 'Arsip kedaluwarsa' }
     )
     expect(purged.archiveId).toBe(ARCHIVE_ID)
-    expect(purgeArchiveById).toHaveBeenCalledTimes(1)
+    expect(purgeRecord).toHaveBeenCalledTimes(1)
 
     await expect(
-      service.purgeTrashArchive(
+      purgeService.purgeTrashArchive(
         { actorId: ADMIN_ID, actorRole: 'admin', requestId: null },
         RECORD_ID,
-        {}
+        { mode: 'hard_delete' }
       )
     ).rejects.toThrow(ConflictError)
 
-    const batchPurge = await service.purgeExpiredTrashArchives(
+    const batchPurge = await purgeService.purgeExpiredTrashArchives(
       { actorId: ADMIN_ID, actorRole: 'admin', requestId: 'req-p2' },
-      {}
+      { mode: 'hard_delete' }
     )
     expect(batchPurge.purgedCount).toBe(3)
+    expect(batchPurge.skippedReferencedCount).toBe(0)
 
     const redactedWriteSnapshot = toRedactedJsonSnapshot({
       email: 'a@b.c',

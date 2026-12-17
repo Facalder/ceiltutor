@@ -1,82 +1,60 @@
 import 'server-only'
-import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
+import {
+  ConflictError,
+  isUniqueConstraintError,
+  NotFoundError,
+  ValidationError
+} from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import {
-  defaultVersionedCacheOps,
-  invalidateCacheForRestoredEntity,
-  type VersionedCacheOps
-} from '@/server/cache/versioned'
-import { type DbTransaction, getDb } from '@/server/db'
-import {
   buildCursorPage,
-  clampPageLimit,
   type CursorPageResult,
   decodeTimestampIdCursor
 } from '@/server/db/pagination'
-import { toRedactedJsonSnapshot } from '@/server/db/redaction'
-import { getEnv } from '@/server/env'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
+import type { SoftDeletableEntityType } from '@/shared/constants'
 import type {
+  BulkRestoreTrashInput,
   ListTrashArchivesQuery,
-  PurgeExpiredTrashInput,
-  PurgeTrashArchiveInput,
   RestoreTrashArchiveInput,
   TrashArchiveDetailDto,
   TrashArchiveItemDto,
-  TrashPurgeExpiredResultDto,
-  TrashPurgeResultDto,
-  TrashRestoreResultDto
+  TrashBulkRestoreResultDto,
+  TrashRestoreResultDto,
+  TrashRetentionUpdatedDto,
+  TrashSummaryDto,
+  UpdateTrashRetentionInput
 } from '@/shared/trash'
-import { trashRepository } from './trash.repository'
+import {
+  buildTrashSummaryDto,
+  dedupeBatchArchiveIds,
+  getDefaultTrashDeps,
+  invalidateRestoredEntityCaches,
+  toTrashDetailDto,
+  toTrashItemDto,
+  type TrashServiceDeps
+} from './trash.helpers'
 import type { TrashArchiveRow } from './trash.types'
 
-function toTrashItemDto(row: TrashArchiveRow): TrashArchiveItemDto {
-  return {
-    id: row.id,
-    entityType: row.entityType,
-    recordId: row.recordId,
-    status: row.status,
-    deleteReason: row.deleteReason,
-    deletedBy: row.deletedBy,
-    deletedAt: row.deletedAt.toISOString(),
-    restoredBy: row.restoredBy,
-    restoredAt: row.restoredAt ? row.restoredAt.toISOString() : null,
-    restoreCount: row.restoreCount,
-    expiresAt: row.expiresAt ? row.expiresAt.toISOString() : null,
-    cascadeCount: row.cascadeManifest.length
+function validateArchiveRestorable(
+  archive: TrashArchiveRow | undefined,
+  now: Date
+): TrashArchiveRow {
+  if (!archive) {
+    throw new NotFoundError('Arsip soft-delete tidak ditemukan')
   }
-}
-
-function toTrashDetailDto(row: TrashArchiveRow): TrashArchiveDetailDto {
-  return {
-    ...toTrashItemDto(row),
-    snapshot: toRedactedJsonSnapshot(row.snapshot),
-    cascadeManifest: row.cascadeManifest
+  if (archive.status !== 'deleted') {
+    throw new ConflictError('Arsip soft-delete tidak dalam status dapat dipulihkan')
   }
-}
-
-export interface TrashServiceDeps {
-  repository: typeof trashRepository
-  runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
-  clampLimit: (requestedLimit?: number) => number
-  getMaxBatchLimit: () => number
-  now: () => Date
-  cacheOps?: VersionedCacheOps
-}
-
-function getDefaultDeps(): TrashServiceDeps {
-  return {
-    repository: trashRepository,
-    runInTransaction: (fn) => getDb().transaction(fn),
-    clampLimit: clampPageLimit,
-    getMaxBatchLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
-    now: () => new Date(),
-    cacheOps: defaultVersionedCacheOps
+  if (archive.expiresAt && archive.expiresAt <= now) {
+    throw new ConflictError('Arsip soft-delete telah kedaluwarsa dan tidak dapat dipulihkan')
   }
+  return archive
 }
 
 export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
   const deps: TrashServiceDeps = {
-    ...getDefaultDeps(),
+    ...getDefaultTrashDeps(),
     ...customDeps
   }
 
@@ -88,6 +66,11 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
       assertRolePermission(actor.actorRole, 'trash:manage')
       const limit = deps.clampLimit(query.limit)
       const cursor = decodeTimestampIdCursor(query.cursor, 'trash')
+      const fromDate = query.fromDate ? new Date(query.fromDate) : undefined
+      const toDate = query.toDate ? new Date(query.toDate) : undefined
+      if (fromDate && toDate && fromDate.getTime() > toDate.getTime()) {
+        throw new ValidationError('fromDate tidak boleh lebih besar daripada toDate')
+      }
 
       const rows = await deps.repository.listArchivesCursor(
         {
@@ -96,7 +79,12 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
           cursorId: cursor.id,
           status: query.status,
           entityType: query.entityType,
-          recordId: query.recordId
+          recordId: query.recordId,
+          deletedBy: query.deletedBy,
+          expiredOnly: query.expiredOnly,
+          fromDate,
+          toDate,
+          now: deps.now()
         },
         undefined,
         actor.requestId ?? undefined
@@ -107,6 +95,16 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
         limit,
         (last) => `${last.deletedAt}|${last.id}`
       )
+    },
+
+    async getTrashSummary(actor: RequestActorContext): Promise<TrashSummaryDto> {
+      assertRolePermission(actor.actorRole, 'trash:manage')
+      const aggregate = await deps.repository.getTrashSummary(
+        deps.now(),
+        undefined,
+        actor.requestId ?? undefined
+      )
+      return buildTrashSummaryDto(aggregate)
     },
 
     async getTrashArchiveDetail(
@@ -125,6 +123,51 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
       return toTrashDetailDto(archive)
     },
 
+    async updateArchiveRetention(
+      actor: RequestActorContext,
+      archiveId: string,
+      input: UpdateTrashRetentionInput
+    ): Promise<TrashRetentionUpdatedDto> {
+      assertRolePermission(actor.actorRole, 'trash:manage')
+      const now = deps.now()
+      const nextExpiresAt = resolveArchiveExpiresAt(input.retentionDays, now) ?? null
+
+      const updated = await deps.runInTransaction(async (tx) => {
+        const archive = await deps.repository.findArchiveById(
+          archiveId,
+          tx,
+          actor.requestId ?? undefined
+        )
+        if (!archive) {
+          throw new NotFoundError('Arsip soft-delete tidak ditemukan')
+        }
+        if (archive.status !== 'deleted') {
+          throw new ConflictError('Retensi hanya dapat diubah untuk arsip berstatus deleted')
+        }
+
+        const saved = await deps.repository.updateArchiveRetention(
+          {
+            archiveId: archive.id,
+            previousExpiresAt: archive.expiresAt,
+            expiresAt: nextExpiresAt,
+            actor,
+            reason: input.reason
+          },
+          tx
+        )
+        if (!saved) {
+          throw new ConflictError('Arsip soft-delete tidak lagi berstatus deleted')
+        }
+        return saved
+      })
+
+      return {
+        archiveId: updated.id,
+        expiresAt: updated.expiresAt ? updated.expiresAt.toISOString() : null,
+        updatedAt: updated.updatedAt.toISOString()
+      }
+    },
+
     async restoreTrashArchive(
       actor: RequestActorContext,
       archiveId: string,
@@ -133,23 +176,12 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
       assertRolePermission(actor.actorRole, 'trash:restore')
       try {
         const result = await deps.runInTransaction(async (tx) => {
-          const archive = await deps.repository.findArchiveById(
+          const found = await deps.repository.findArchiveById(
             archiveId,
             tx,
             actor.requestId ?? undefined
           )
-          if (!archive) {
-            throw new NotFoundError('Arsip soft-delete tidak ditemukan')
-          }
-          if (archive.status !== 'deleted') {
-            throw new ConflictError('Arsip soft-delete tidak dalam status dapat dipulihkan')
-          }
-          if (archive.expiresAt && archive.expiresAt <= deps.now()) {
-            throw new ConflictError(
-              'Arsip soft-delete telah kedaluwarsa dan tidak dapat dipulihkan'
-            )
-          }
-
+          const archive = validateArchiveRestorable(found ?? undefined, deps.now())
           const restored = await deps.repository.restoreRecord(
             {
               entityType: archive.entityType,
@@ -171,7 +203,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
           }
         })
 
-        await invalidateCacheForRestoredEntity(result.entityType, deps.cacheOps)
+        await invalidateRestoredEntityCaches([result.entityType], deps.cacheOps)
         return result
       } catch (error) {
         if (isUniqueConstraintError(error)) {
@@ -183,68 +215,67 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
       }
     },
 
-    async purgeTrashArchive(
+    async bulkRestoreTrashArchives(
       actor: RequestActorContext,
-      archiveId: string,
-      input: PurgeTrashArchiveInput
-    ): Promise<TrashPurgeResultDto> {
+      input: BulkRestoreTrashInput
+    ): Promise<TrashBulkRestoreResultDto> {
       assertRolePermission(actor.actorRole, 'trash:restore')
-      const purgedAt = deps.now()
-      return await deps.runInTransaction(async (tx) => {
-        const archive = await deps.repository.findArchiveById(
-          archiveId,
-          tx,
-          actor.requestId ?? undefined
-        )
-        if (!archive) {
-          throw new NotFoundError('Arsip soft-delete tidak ditemukan')
-        }
-        if (archive.status !== 'deleted') {
-          throw new ConflictError('Hanya arsip berstatus deleted yang dapat dibersihkan permanen')
-        }
-        const ok = await deps.repository.purgeArchiveById(
-          {
-            archiveId: archive.id,
-            entityType: archive.entityType,
-            recordId: archive.recordId,
-            actor,
-            reason: input.reason
-          },
-          tx
-        )
-        if (!ok) {
-          throw new ConflictError('Arsip soft-delete sudah dipulihkan atau dibersihkan sebelumnya')
-        }
-        return {
-          archiveId: archive.id,
-          entityType: archive.entityType,
-          recordId: archive.recordId,
-          purgedAt: purgedAt.toISOString()
-        }
-      })
-    },
-
-    async purgeExpiredTrashArchives(
-      actor: RequestActorContext,
-      input: PurgeExpiredTrashInput
-    ): Promise<TrashPurgeExpiredResultDto> {
-      assertRolePermission(actor.actorRole, 'trash:restore')
+      const uniqueIds = dedupeBatchArchiveIds(input.archiveIds, deps.getMaxBatchLimit())
       const now = deps.now()
-      const purgedCount = await deps.runInTransaction(
-        async (tx) =>
-          await deps.repository.purgeExpiredArchives(
-            {
-              now,
-              limit: deps.getMaxBatchLimit(),
-              actor,
-              reason: input.reason
-            },
-            tx
+
+      try {
+        const items = await deps.runInTransaction(async (tx) => {
+          const archives = await deps.repository.findArchivesByIds(
+            uniqueIds,
+            uniqueIds.length,
+            tx,
+            actor.requestId ?? undefined
           )
-      )
-      return {
-        purgedCount,
-        purgedAt: now.toISOString()
+          const archiveMap = new Map(archives.map((item) => [item.id, item]))
+          const restoredItems: TrashRestoreResultDto[] = []
+
+          for (const id of uniqueIds) {
+            const archive = validateArchiveRestorable(archiveMap.get(id), now)
+            const restored = await deps.repository.restoreRecord(
+              {
+                entityType: archive.entityType,
+                recordId: archive.recordId,
+                actorId: actor.actorId,
+                actorRole: actor.actorRole,
+                reason: input.reason,
+                requestId: actor.requestId ?? undefined
+              },
+              tx
+            )
+            restoredItems.push({
+              archiveId: restored.archiveId,
+              entityType: archive.entityType,
+              recordId: archive.recordId,
+              restoredAt: restored.restoredAt.toISOString(),
+              restoredCascadeCount: restored.restoredCascadeCount
+            })
+          }
+
+          return restoredItems
+        })
+
+        await invalidateRestoredEntityCaches(
+          items.map((item): SoftDeletableEntityType => item.entityType),
+          deps.cacheOps
+        )
+
+        return {
+          restoredCount: items.length,
+          restoredAt: now.toISOString(),
+          items
+        }
+      } catch (error) {
+        if (isUniqueConstraintError(error)) {
+          throw new ConflictError(
+            'Sebagian data tidak dapat dipulihkan karena bentrok dengan rekaman aktif yang sudah ada'
+          )
+        }
+        throw error
       }
     }
   }
