@@ -105,8 +105,7 @@ export function createLlmConfigsController(options?: CreateLlmConfigsControllerO
     .delete(
       '/:llmId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('config:manage'),
+      requirePermission('trash:manage', 'config:manage'),
       zValidator('param', llmConfigIdParamSchema, zodValidationHook),
       zValidator('json', softDeleteLlmConfigSchema, zodValidationHook),
       async (c) => {

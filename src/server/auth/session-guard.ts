@@ -126,13 +126,15 @@ export function createSessionGuards(customDeps?: Partial<SessionGuardDeps>) {
     await next()
   }
 
-  const requirePermission = (permission: RbacPermissionCode): MiddlewareHandler<AppEnv> => {
+  const requirePermission = (...permissions: RbacPermissionCode[]): MiddlewareHandler<AppEnv> => {
     return async (c, next) => {
       const role = c.get('userRole')
       if (!role) {
         throw new UnauthorizedError()
       }
-      assertRolePermission(role, permission)
+      for (const permission of permissions) {
+        assertRolePermission(role, permission)
+      }
       await next()
     }
   }

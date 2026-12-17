@@ -115,8 +115,7 @@ export function createConsentController(options?: CreateConsentControllerOptions
     .delete(
       '/protocols/:protocolId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('config:manage'),
+      requirePermission('trash:manage', 'config:manage'),
       zValidator('param', consentProtocolIdParamSchema, zodValidationHook),
       zValidator('json', softDeleteConsentProtocolSchema, zodValidationHook),
       async (c) => {

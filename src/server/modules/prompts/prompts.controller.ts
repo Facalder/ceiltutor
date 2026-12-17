@@ -107,8 +107,7 @@ export function createPromptsController(options?: CreatePromptsControllerOptions
     .delete(
       '/:promptId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('config:manage'),
+      requirePermission('trash:manage', 'config:manage'),
       zValidator('param', promptConfigIdParamSchema, zodValidationHook),
       zValidator('json', softDeletePromptConfigSchema, zodValidationHook),
       async (c) => {

@@ -1,6 +1,6 @@
 import 'server-only'
 import { UnauthorizedError } from '@/server/api/errors'
-import type { UserRole } from '@/shared/constants'
+import { USER_ROLES, type UserRole } from '@/shared/constants'
 import { getAuth } from './better-auth'
 
 export interface IssuedAuthSessionResult {
@@ -48,6 +48,13 @@ function toDateOrNull(value: unknown): Date | null {
   }
   const parsed = value instanceof Date ? value : new Date(String(value))
   return Number.isNaN(parsed.getTime()) ? null : parsed
+}
+
+function parseUserRole(value: unknown): UserRole {
+  if (typeof value === 'string' && (USER_ROLES as readonly string[]).includes(value)) {
+    return value as UserRole
+  }
+  throw new UnauthorizedError('Role pengguna pada sesi tidak valid')
 }
 
 export interface AuthAdapter {
@@ -141,7 +148,7 @@ export const authAdapter: AuthAdapter = {
         id: String(userRecord.id),
         name: String(userRecord.name),
         email: String(userRecord.email),
-        role: (userRecord.role as UserRole) ?? 'student',
+        role: parseUserRole(userRecord.role),
         nim: typeof userRecord.nim === 'string' ? userRecord.nim : null,
         banned: Boolean(userRecord.banned),
         banExpires: toDateOrNull(userRecord.banExpires),

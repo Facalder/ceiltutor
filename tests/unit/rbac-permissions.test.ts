@@ -50,4 +50,13 @@ describe('server-only RBAC permissions', () => {
     expect(hasRolePermission('admin', 'export:rq1_blind')).toBe(true)
     expect(hasRolePermission('admin', 'trash:restore')).toBe(true)
   })
+
+  it('fails closed on unexpected runtime role strings or prototype keys', () => {
+    expect(hasRolePermission('toString' as never, 'chat:send')).toBe(false)
+    expect(hasRolePermission('superadmin' as never, 'config:manage')).toBe(false)
+    expect(getPermissionsForRole('unknown' as never)).toEqual([])
+    expect(() => assertRolePermission('constructor' as never, 'user:manage')).toThrow(
+      ForbiddenError
+    )
+  })
 })

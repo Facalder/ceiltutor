@@ -112,8 +112,7 @@ export function createTamController(options?: CreateTamControllerOptions) {
     .delete(
       '/instruments/:instrumentId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('config:manage'),
+      requirePermission('trash:manage', 'config:manage'),
       zValidator('param', tamInstrumentIdParamSchema, zodValidationHook),
       zValidator('json', softDeleteTamInstrumentSchema, zodValidationHook),
       async (c) => {

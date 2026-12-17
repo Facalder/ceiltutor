@@ -110,8 +110,7 @@ export function createLabSessionsController(options?: CreateLabSessionsControlle
     .delete(
       '/:labSessionId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('lab_session:manage'),
+      requirePermission('trash:manage', 'lab_session:manage'),
       zValidator('param', labSessionIdParamSchema, zodValidationHook),
       zValidator('json', softDeleteLabSessionSchema, zodValidationHook),
       async (c) => {
