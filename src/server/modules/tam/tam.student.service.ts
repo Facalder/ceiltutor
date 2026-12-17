@@ -5,7 +5,7 @@ import {
   isUniqueConstraintError,
   ValidationError
 } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import type {
   StudentActiveTamDto,
   SubmitTamResponseInput,
@@ -17,7 +17,6 @@ import {
   resolveStudentEffectiveTamContext,
   type TamServiceDeps
 } from './tam.helpers'
-import type { TamActorContext } from './tam.types'
 
 function validateTamSubmissionAnswers(params: {
   questions: readonly Pick<TamQuestionDto, 'id' | 'itemCode' | 'isRequired'>[]
@@ -54,7 +53,7 @@ export function createTamStudentService(customDeps?: Partial<TamServiceDeps>) {
   }
 
   return {
-    async getActiveTamForStudent(actor: TamActorContext): Promise<StudentActiveTamDto> {
+    async getActiveTamForStudent(actor: RequestActorContext): Promise<StudentActiveTamDto> {
       assertRolePermission(actor.actorRole, 'tam:submit')
       const { instrument } = await resolveStudentEffectiveTamContext(deps, {
         userId: actor.actorId,
@@ -85,7 +84,7 @@ export function createTamStudentService(customDeps?: Partial<TamServiceDeps>) {
     },
 
     async submitTamResponse(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       input: SubmitTamResponseInput
     ): Promise<TamSubmissionResultDto> {
       assertRolePermission(actor.actorRole, 'tam:submit')

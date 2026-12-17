@@ -2,14 +2,12 @@ import 'server-only'
 import { and, desc, eq, isNotNull, isNull, lt, or, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, sessionAccessLogs, user } from '@/server/db/schema'
-import type { SessionAccessEventType, UserRole } from '@/shared/constants'
-import type { SessionAccessLogRow } from './session-monitor.types'
+import { sessionAccessLogs, user } from '@/server/db/schema'
+import type { ListAccessLogsCursorFilter, SessionAccessLogRow } from './session-monitor.types'
 
-const ACCESS_LOG_FIELDS = {
+const ACCESS_LOG_RETURN_FIELDS = {
   id: sessionAccessLogs.id,
   userId: sessionAccessLogs.userId,
-  userRole: user.role,
   nim: sessionAccessLogs.nim,
   sessionId: sessionAccessLogs.sessionId,
   labSessionId: sessionAccessLogs.labSessionId,
@@ -24,16 +22,9 @@ const ACCESS_LOG_FIELDS = {
   occurredAt: sessionAccessLogs.occurredAt
 }
 
-export interface ListAccessLogsCursorFilter {
-  limit: number
-  cursorOccurredAt?: Date
-  cursorId?: string
-  labSessionId?: string
-  eventType?: SessionAccessEventType
-  success?: boolean
-  reviewed?: boolean
-  nim?: string
-  studentsOnly?: boolean
+const ACCESS_LOG_FIELDS = {
+  ...ACCESS_LOG_RETURN_FIELDS,
+  userRole: user.role
 }
 
 function buildAccessLogsWhere(filter: ListAccessLogsCursorFilter): SQL | undefined {
@@ -134,47 +125,9 @@ export const sessionMonitorLogsRepository = {
           .update(sessionAccessLogs)
           .set({ reviewedBy, reviewedAt })
           .where(and(eq(sessionAccessLogs.id, logId), isNull(sessionAccessLogs.reviewedAt)))
-          .returning({
-            id: sessionAccessLogs.id,
-            userId: sessionAccessLogs.userId,
-            nim: sessionAccessLogs.nim,
-            sessionId: sessionAccessLogs.sessionId,
-            labSessionId: sessionAccessLogs.labSessionId,
-            eventType: sessionAccessLogs.eventType,
-            success: sessionAccessLogs.success,
-            failureReason: sessionAccessLogs.failureReason,
-            ipAddress: sessionAccessLogs.ipAddress,
-            deviceFingerprint: sessionAccessLogs.deviceFingerprint,
-            requestPath: sessionAccessLogs.requestPath,
-            reviewedBy: sessionAccessLogs.reviewedBy,
-            reviewedAt: sessionAccessLogs.reviewedAt,
-            occurredAt: sessionAccessLogs.occurredAt
-          }),
+          .returning(ACCESS_LOG_RETURN_FIELDS),
       { requestId }
     )
     return rows[0] ?? null
-  },
-
-  async insertAuditLog(
-    params: {
-      actorId: string
-      actorRole: UserRole
-      action: string
-      entityType: string
-      entityId: string
-      beforeState: Record<string, unknown> | null
-      afterState: Record<string, unknown> | null
-      reason: string | null
-      requestId: string | null
-      ipAddress: string | null
-      userAgent: string | null
-    },
-    executor: DbExecutor = getDb()
-  ): Promise<void> {
-    await measureDbQuery(
-      'sessionMonitor.insertAuditLog',
-      () => executor.insert(auditLogs).values(params),
-      { requestId: params.requestId ?? undefined }
-    )
   }
 }

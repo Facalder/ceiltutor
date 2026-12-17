@@ -3,7 +3,7 @@ import { ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import { isUserCurrentlyBanned } from './auth.mapper'
 import type { authRepository } from './auth.repository'
 import type { authSessionRepository } from './auth.session.repository'
-import { buildAccessLogEntry } from './auth.session-slot'
+import { logSessionAccess } from './auth.session-slot'
 import type { AuthLabSessionRecord, AuthRequestMeta, AuthUserRecord } from './auth.types'
 
 export interface StudentGateDeps {
@@ -27,20 +27,16 @@ async function findActiveStudentCandidate(
     meta.requestId ?? undefined
   )
   if (!foundUser || foundUser.role !== 'student') {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: null,
-        nim,
-        sessionId: null,
-        labSessionId: null,
-        eventType: 'login_failed_pin',
-        success: false,
-        failureReason: 'student_not_found',
-        meta
-      }),
-      undefined,
-      meta.requestId ?? undefined
-    )
+    await logSessionAccess(deps.sessionRepository, {
+      userId: null,
+      nim,
+      sessionId: null,
+      labSessionId: null,
+      eventType: 'login_failed_pin',
+      success: false,
+      failureReason: 'student_not_found',
+      meta
+    })
     throw new UnauthorizedError('NIM, kode sesi, OTP, atau PIN tidak valid')
   }
 
@@ -63,38 +59,31 @@ async function verifyLabOtpWindow(
     params.meta.requestId ?? undefined
   )
 
-  const isWithinWindow =
+  const hasValidWindow =
     labSession !== null &&
     labSession.isActive &&
     labSession.isGateOpen &&
     (!labSession.startsAt || labSession.startsAt <= params.now) &&
-    (!labSession.endsAt || labSession.endsAt > params.now)
-
-  const hasValidOtpWindow =
-    isWithinWindow &&
+    (!labSession.endsAt || labSession.endsAt > params.now) &&
     labSession.accessGateCodeHash !== null &&
     labSession.otpExpiresAt !== null &&
     labSession.otpExpiresAt > params.now
 
-  const isOtpMatch = hasValidOtpWindow
-    ? await deps.verifySecret(params.otp, labSession.accessGateCodeHash!)
-    : false
-
-  if (!isOtpMatch || !labSession) {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: params.user.id,
-        nim: params.user.nim,
-        sessionId: null,
-        labSessionId: labSession?.id ?? null,
-        eventType: 'login_failed_otp',
-        success: false,
-        failureReason: 'invalid_or_expired_lab_otp',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
+  if (
+    !labSession ||
+    !hasValidWindow ||
+    !(await deps.verifySecret(params.otp, labSession.accessGateCodeHash!))
+  ) {
+    await logSessionAccess(deps.sessionRepository, {
+      userId: params.user.id,
+      nim: params.user.nim,
+      sessionId: null,
+      labSessionId: labSession?.id ?? null,
+      eventType: 'login_failed_otp',
+      success: false,
+      failureReason: 'invalid_or_expired_lab_otp',
+      meta: params.meta
+    })
     throw new UnauthorizedError('Kode sesi lab atau OTP tidak valid atau sudah kedaluwarsa')
   }
 
@@ -121,20 +110,16 @@ export async function verifyStudentPinCredential(
   }
 
   if (credential.lockedUntil && credential.lockedUntil > params.now) {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: params.user.id,
-        nim: params.user.nim,
-        sessionId: null,
-        labSessionId: params.labSessionId,
-        eventType: 'login_blocked_locked',
-        success: false,
-        failureReason: 'pin_locked',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
+    await logSessionAccess(deps.sessionRepository, {
+      userId: params.user.id,
+      nim: params.user.nim,
+      sessionId: null,
+      labSessionId: params.labSessionId,
+      eventType: 'login_blocked_locked',
+      success: false,
+      failureReason: 'pin_locked',
+      meta: params.meta
+    })
     throw new ForbiddenError(
       'Akses PIN terkunci sementara karena percobaan gagal. Tunggu beberapa saat atau hubungi moderator.'
     )
@@ -156,20 +141,16 @@ export async function verifyStudentPinCredential(
       updated.failedAttempts >= config.pinMaxFailedAttempts ||
       (updated.lockedUntil !== null && updated.lockedUntil > params.now)
 
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: params.user.id,
-        nim: params.user.nim,
-        sessionId: null,
-        labSessionId: params.labSessionId,
-        eventType: shouldLock ? 'login_blocked_locked' : 'login_failed_pin',
-        success: false,
-        failureReason: shouldLock ? 'pin_lockout_triggered' : 'invalid_pin',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
+    await logSessionAccess(deps.sessionRepository, {
+      userId: params.user.id,
+      nim: params.user.nim,
+      sessionId: null,
+      labSessionId: params.labSessionId,
+      eventType: shouldLock ? 'login_blocked_locked' : 'login_failed_pin',
+      success: false,
+      failureReason: shouldLock ? 'pin_lockout_triggered' : 'invalid_pin',
+      meta: params.meta
+    })
     throw new UnauthorizedError('NIM, kode sesi, OTP, atau PIN tidak valid')
   }
 
@@ -196,38 +177,30 @@ export async function resolveEligibleStudentAndLabGate(
   })
 
   if (isUserCurrentlyBanned(user, params.now)) {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: user.id,
-        nim: user.nim,
-        sessionId: null,
-        labSessionId: labSession.id,
-        eventType: 'login_blocked_locked',
-        success: false,
-        failureReason: 'user_banned',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
+    await logSessionAccess(deps.sessionRepository, {
+      userId: user.id,
+      nim: user.nim,
+      sessionId: null,
+      labSessionId: labSession.id,
+      eventType: 'login_blocked_locked',
+      success: false,
+      failureReason: 'user_banned',
+      meta: params.meta
+    })
     throw new ForbiddenError('Akun Anda sedang dinonaktifkan. Hubungi moderator atau admin.')
   }
 
   if (!user.experimentGroup || user.experimentGroup !== labSession.targetCondition) {
-    await deps.sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: user.id,
-        nim: user.nim,
-        sessionId: null,
-        labSessionId: labSession.id,
-        eventType: 'login_blocked_condition',
-        success: false,
-        failureReason: 'lab_session_assignment_mismatch',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
+    await logSessionAccess(deps.sessionRepository, {
+      userId: user.id,
+      nim: user.nim,
+      sessionId: null,
+      labSessionId: labSession.id,
+      eventType: 'login_blocked_condition',
+      success: false,
+      failureReason: 'lab_session_assignment_mismatch',
+      meta: params.meta
+    })
     throw new ForbiddenError(
       'Akun Anda tidak terjadwal pada sesi praktikum ini. Hubungi moderator.'
     )

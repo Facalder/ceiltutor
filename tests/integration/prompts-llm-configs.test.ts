@@ -6,14 +6,12 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createLlmConfigsController } from '@/server/modules/llm-configs/llm-configs.controller'
 import type { llmConfigsPoolService } from '@/server/modules/llm-configs/llm-configs.pool.service'
 import type { llmConfigsService } from '@/server/modules/llm-configs/llm-configs.service'
 import { createPromptsController } from '@/server/modules/prompts/prompts.controller'
-import type { promptsPreviewService } from '@/server/modules/prompts/prompts.preview.service'
 import type { promptsService } from '@/server/modules/prompts/prompts.service'
 import type { UserRole } from '@/shared/constants'
 import { llmExtraParamsSchema } from '@/shared/llm'
@@ -129,15 +127,6 @@ function buildTestApp() {
     createPromptConfig: async () => samplePrompt,
     updatePromptConfig: async () => samplePrompt,
     freezePromptConfig: async () => ({ ...samplePrompt, isFrozen: true }),
-    softDeletePromptConfig: async () => ({
-      id: samplePrompt.id,
-      archiveId: '33333333-3333-4333-8333-333333333333',
-      timestamp: '2026-12-04T15:00:00.000Z'
-    })
-  }
-
-  const fakePreviewService: typeof promptsPreviewService = {
-    resolvePromptConfig: async () => samplePrompt,
     previewPromptAssembly: async () => ({
       promptConfigId: samplePrompt.id,
       promptVersion: samplePrompt.version,
@@ -145,6 +134,11 @@ function buildTestApp() {
       problemLanguage: 'go',
       stage1SystemPrompt: samplePrompt.stage1SystemPrompt,
       responseSystemPrompt: 'Assembled'
+    }),
+    softDeletePromptConfig: async () => ({
+      id: samplePrompt.id,
+      archiveId: '33333333-3333-4333-8333-333333333333',
+      timestamp: '2026-12-04T15:00:00.000Z'
     })
   }
 
@@ -180,15 +174,12 @@ function buildTestApp() {
     enableSessionResolution: false,
     promptsRouteController: createPromptsController({
       service: fakePromptsService,
-      previewService: fakePreviewService,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     }),
     llmConfigsRouteController: createLlmConfigsController({
       service: fakeLlmService,
       poolService: fakePoolService,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     })
   })
 }

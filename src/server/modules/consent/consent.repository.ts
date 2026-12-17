@@ -2,13 +2,13 @@ import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, consentProtocols } from '@/server/db/schema'
+import { consentProtocols } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
 import type { UserRole } from '@/shared/constants'
 import type {
-  ConsentAuditLogInput,
   ConsentProtocolRowRecord,
   InsertConsentProtocolRowInput,
+  ListConsentProtocolsFilter,
   UpdateConsentProtocolRowInput
 } from './consent.types'
 
@@ -23,15 +23,6 @@ const CONSENT_PROTOCOL_SELECT_FIELDS = {
   deletedAt: consentProtocols.deletedAt,
   createdAt: consentProtocols.createdAt,
   updatedAt: consentProtocols.updatedAt
-}
-
-export interface ListConsentProtocolsFilter {
-  page: number
-  limit: number
-  search?: string
-  isActive?: boolean
-  isFrozen?: boolean
-  includeDeleted?: boolean
 }
 
 function buildWhereClause(filter: ListConsentProtocolsFilter): SQL | undefined {
@@ -232,30 +223,5 @@ export const consentRepository = {
       reason: params.reason,
       requestId: params.requestId
     })
-  },
-
-  async insertConsentAuditLog(
-    input: ConsentAuditLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'consent.insertAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: input.actorId,
-          actorRole: input.actorRole,
-          action: input.action,
-          entityType: 'consent_protocols',
-          entityId: input.entityId,
-          beforeState: input.beforeState,
-          afterState: input.afterState,
-          reason: input.reason,
-          requestId: input.requestId,
-          ipAddress: input.ipAddress,
-          userAgent: input.userAgent
-        }),
-      { requestId }
-    )
   }
 }

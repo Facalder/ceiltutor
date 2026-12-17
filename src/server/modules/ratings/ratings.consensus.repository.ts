@@ -2,8 +2,8 @@ import 'server-only'
 import { and, desc, eq, inArray, isNull, lt, or } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery, runHeavyDbQuery } from '@/server/db/query-guard'
-import { auditLogs, blindRatings, turnConsensusRatings } from '@/server/db/schema'
-import type { BlindRatingLabel, ConsensusStatus, UserRole } from '@/shared/constants'
+import { blindRatings, turnConsensusRatings } from '@/server/db/schema'
+import type { BlindRatingLabel, ConsensusStatus } from '@/shared/constants'
 import type { TurnConsensusRow } from './ratings.types'
 
 const MAX_KAPPA_BATCHES = 500
@@ -137,28 +137,5 @@ export const ratingsConsensusRepository = {
       { requestId }
     )
     return rows[0]!
-  },
-
-  async insertAuditLog(
-    params: {
-      actorId: string
-      actorRole: UserRole
-      action: string
-      entityType: string
-      entityId: string
-      beforeState: Record<string, unknown> | null
-      afterState: Record<string, unknown> | null
-      reason: string | null
-      requestId: string | null
-      ipAddress: string | null
-      userAgent: string | null
-    },
-    executor: DbExecutor = getDb()
-  ): Promise<void> {
-    await measureDbQuery(
-      'ratings.insertAuditLog',
-      () => executor.insert(auditLogs).values(params),
-      { requestId: params.requestId ?? undefined }
-    )
   }
 }

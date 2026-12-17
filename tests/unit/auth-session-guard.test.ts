@@ -4,7 +4,6 @@ vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import type { AuthAdapter, BetterAuthResolvedSession } from '@/server/auth/adapter'
-import type { DbTransaction } from '@/server/db'
 import { createAuthService } from '@/server/modules/auth/auth.service'
 import type {
   AuthOpenSessionRecord,
@@ -62,9 +61,6 @@ function createStaffSessionHarness() {
       touchSessionLastSeen: async (id, _at, lastPath) => {
         touchedSessions.push({ id, lastPath })
       },
-      insertSessionAccessLog: async (entry) => {
-        logs.push(entry)
-      },
       insertSessionAccessLogs: async (entries) => {
         logs.push(...entries)
       }
@@ -87,8 +83,6 @@ function createStaffSessionHarness() {
     } as AuthAdapter,
     hashSecret: async (plain) => `hash:${plain}`,
     verifySecret: async (plain, hash) => hash === `hash:${plain}`,
-    runInTransaction: async <T>(fn: (tx: DbTransaction) => Promise<T>) =>
-      await fn({} as DbTransaction),
     now: () => now,
     getAuthConfig: () => ({
       pinMaxFailedAttempts: 5,

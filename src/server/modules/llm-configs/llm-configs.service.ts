@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
   CreateLlmConfigInput,
@@ -19,7 +19,6 @@ import {
   mapLlmConfigDto,
   requireLlmConfig
 } from './llm-configs.helpers'
-import type { LlmActorContext } from './llm-configs.types'
 
 export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDeps>) {
   const deps: LlmConfigsServiceDeps = {
@@ -29,7 +28,7 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
 
   return {
     async listLlmConfigs(
-      actor: LlmActorContext,
+      actor: RequestActorContext,
       query: ListLlmConfigsQuery
     ): Promise<OffsetPageResult<LlmConfigDto>> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -54,13 +53,13 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
       )
     },
 
-    async getLlmConfigById(actor: LlmActorContext, llmId: string): Promise<LlmConfigDto> {
+    async getLlmConfigById(actor: RequestActorContext, llmId: string): Promise<LlmConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      return mapLlmConfigDto(deps, await requireLlmConfig(deps, llmId, actor.requestId))
+      return mapLlmConfigDto(deps, await requireLlmConfig(deps, llmId, actor.requestId ?? null))
     },
 
     async createLlmConfig(
-      actor: LlmActorContext,
+      actor: RequestActorContext,
       input: CreateLlmConfigInput
     ): Promise<LlmConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -86,25 +85,19 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
           tx,
           actor.requestId ?? undefined
         )
-        await deps.repository.insertLlmAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'llm_configs.created',
+            entityType: 'llm_configs',
             entityId: inserted.id,
-            beforeState: null,
             afterState: {
               name: inserted.name,
               modelId: inserted.modelId,
               apiKeyEnvKey: inserted.apiKeyEnvKey
-            },
-            reason: null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            }
           },
-          tx,
-          actor.requestId ?? undefined
+          tx
         )
         return inserted
       })
@@ -113,12 +106,12 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
     },
 
     async updateLlmConfig(
-      actor: LlmActorContext,
+      actor: RequestActorContext,
       llmId: string,
       input: UpdateLlmConfigInput
     ): Promise<LlmConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requireLlmConfig(deps, llmId, actor.requestId)
+      const existing = await requireLlmConfig(deps, llmId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Konfigurasi LLM sudah dibekukan dan tidak dapat diubah')
       }
@@ -153,21 +146,16 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
         if (!saved) {
           throw new NotFoundError('Konfigurasi LLM tidak ditemukan')
         }
-        await deps.repository.insertLlmAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'llm_configs.updated',
+            entityType: 'llm_configs',
             entityId: saved.id,
             beforeState: { modelId: existing.modelId, isActive: existing.isActive },
-            afterState: { modelId: saved.modelId, isActive: saved.isActive },
-            reason: null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            afterState: { modelId: saved.modelId, isActive: saved.isActive }
           },
-          tx,
-          actor.requestId ?? undefined
+          tx
         )
         return saved
       })
@@ -176,12 +164,12 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
     },
 
     async freezeLlmConfig(
-      actor: LlmActorContext,
+      actor: RequestActorContext,
       llmId: string,
       input: FreezeLlmConfigInput
     ): Promise<LlmConfigDto> {
       assertRolePermission(actor.actorRole, 'config:freeze')
-      const existing = await requireLlmConfig(deps, llmId, actor.requestId)
+      const existing = await requireLlmConfig(deps, llmId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ConflictError('Konfigurasi LLM sudah dibekukan sebelumnya')
       }
@@ -199,21 +187,17 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
         if (!saved) {
           throw new ConflictError('Konfigurasi LLM sudah dibekukan atau tidak tersedia')
         }
-        await deps.repository.insertLlmAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'llm_configs.frozen',
+            entityType: 'llm_configs',
             entityId: saved.id,
             beforeState: { isFrozen: false },
             afterState: { isFrozen: true, frozenAt: now.toISOString() },
-            reason: input.reason ?? null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            reason: input.reason ?? null
           },
-          tx,
-          actor.requestId ?? undefined
+          tx
         )
         return saved
       })
@@ -222,13 +206,13 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
     },
 
     async softDeleteLlmConfig(
-      actor: LlmActorContext,
+      actor: RequestActorContext,
       llmId: string,
       input: SoftDeleteLlmConfigInput
     ): Promise<LlmArchiveResultDto> {
       assertRolePermission(actor.actorRole, 'trash:manage')
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requireLlmConfig(deps, llmId, actor.requestId)
+      const existing = await requireLlmConfig(deps, llmId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Konfigurasi LLM yang sudah dibekukan tidak dapat dihapus')
       }

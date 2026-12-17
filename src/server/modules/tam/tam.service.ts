@@ -3,10 +3,9 @@ import {
   ConflictError,
   ForbiddenError,
   isUniqueConstraintError,
-  NotFoundError,
   ValidationError
 } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
   AdminTamInstrumentDto,
@@ -20,10 +19,10 @@ import {
   loadQuestionsMapByInstrumentIds,
   recordTamAudit,
   requireTamInstrument,
-  type TamServiceDeps
+  type TamServiceDeps,
+  toAdminTamInstrumentDto
 } from './tam.helpers'
-import { toAdminTamInstrumentDto } from './tam.mapper'
-import type { TamActorContext } from './tam.types'
+import type { TamQuestionRowRecord } from './tam.types'
 
 export function createTamService(customDeps?: Partial<TamServiceDeps>) {
   const deps: TamServiceDeps = {
@@ -33,7 +32,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
 
   return {
     async listTamInstruments(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       query: ListTamInstrumentsQuery
     ): Promise<OffsetPageResult<AdminTamInstrumentDto>> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -66,7 +65,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
     },
 
     async getTamInstrumentById(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       instrumentId: string
     ): Promise<AdminTamInstrumentDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -76,7 +75,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
     },
 
     async createTamInstrument(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       input: CreateTamInstrumentInput
     ): Promise<AdminTamInstrumentDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -142,7 +141,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
     },
 
     async updateTamInstrument(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       instrumentId: string,
       input: UpdateTamInstrumentInput
     ): Promise<AdminTamInstrumentDto> {
@@ -150,15 +149,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
       const now = deps.now()
       try {
         const updated = await deps.runInTransaction(async (tx) => {
-          const existing = await deps.repository.findInstrumentById(
-            instrumentId,
-            false,
-            tx,
-            actor.requestId ?? undefined
-          )
-          if (!existing) {
-            throw new NotFoundError('Instrumen TAM tidak ditemukan')
-          }
+          const existing = await requireTamInstrument(deps, instrumentId, actor.requestId, tx)
           if (existing.isFrozen) {
             throw new ForbiddenError('Instrumen TAM sudah dibekukan dan tidak dapat diubah')
           }
@@ -191,11 +182,7 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
             throw new ConflictError('Instrumen TAM tidak tersedia atau sudah dibekukan')
           }
 
-          let nextQuestions =
-            (await loadQuestionsMapByInstrumentIds(deps, [saved.id], actor.requestId, tx)).get(
-              saved.id
-            ) ?? []
-
+          let nextQuestions: TamQuestionRowRecord[]
           if (replacementQuestions) {
             await deps.questionsRepository.softDeleteInstrumentQuestions(
               saved.id,
@@ -216,6 +203,11 @@ export function createTamService(customDeps?: Partial<TamServiceDeps>) {
               tx,
               actor.requestId ?? undefined
             )
+          } else {
+            nextQuestions =
+              (await loadQuestionsMapByInstrumentIds(deps, [saved.id], actor.requestId, tx)).get(
+                saved.id
+              ) ?? []
           }
 
           await recordTamAudit(deps, tx, actor, {

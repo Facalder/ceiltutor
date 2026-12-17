@@ -2,10 +2,8 @@ import 'server-only'
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, tamQuestions } from '@/server/db/schema'
-import { softDeleteRecord } from '@/server/db/soft-delete'
-import type { UserRole } from '@/shared/constants'
-import type { InsertTamQuestionRowInput, TamAuditLogInput, TamQuestionRowRecord } from './tam.types'
+import { tamQuestions } from '@/server/db/schema'
+import type { InsertTamQuestionRowInput, TamQuestionRowRecord } from './tam.types'
 
 const QUESTION_FIELDS = {
   id: tamQuestions.id,
@@ -78,56 +76,6 @@ export const tamQuestionsRepository = {
           .update(tamQuestions)
           .set({ deletedAt, deletedBy })
           .where(and(eq(tamQuestions.instrumentId, instrumentId), isNull(tamQuestions.deletedAt))),
-      { requestId }
-    )
-  },
-
-  async softDeleteInstrument(
-    params: {
-      recordId: string
-      actorId: string
-      actorRole: UserRole
-      questionIds: readonly string[]
-      reason?: string
-      requestId?: string
-    },
-    executor: DbExecutor = getDb()
-  ): Promise<{ archiveId: string; deletedAt: Date }> {
-    return await softDeleteRecord(executor, {
-      entityType: 'tam_instruments',
-      recordId: params.recordId,
-      actorId: params.actorId,
-      actorRole: params.actorRole,
-      reason: params.reason,
-      requestId: params.requestId,
-      cascadeItems: params.questionIds.map((id) => ({
-        entityType: 'tam_questions' as const,
-        recordId: id
-      }))
-    })
-  },
-
-  async insertTamAuditLog(
-    input: TamAuditLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'tam.insertAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: input.actorId,
-          actorRole: input.actorRole,
-          action: input.action,
-          entityType: 'tam_instruments',
-          entityId: input.entityId,
-          beforeState: input.beforeState,
-          afterState: input.afterState,
-          reason: input.reason,
-          requestId: input.requestId,
-          ipAddress: input.ipAddress,
-          userAgent: input.userAgent
-        }),
       { requestId }
     )
   }

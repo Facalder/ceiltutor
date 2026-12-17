@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import type {
   AdminTamInstrumentDto,
   FreezeTamInstrumentInput,
@@ -13,10 +13,9 @@ import {
   loadQuestionsMapByInstrumentIds,
   recordTamAudit,
   requireTamInstrument,
-  type TamServiceDeps
+  type TamServiceDeps,
+  toAdminTamInstrumentDto
 } from './tam.helpers'
-import { toAdminTamInstrumentDto } from './tam.mapper'
-import type { TamActorContext } from './tam.types'
 
 export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
   const deps: TamServiceDeps = {
@@ -26,7 +25,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
 
   return {
     async freezeTamInstrument(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       instrumentId: string,
       input: FreezeTamInstrumentInput
     ): Promise<AdminTamInstrumentDto> {
@@ -73,7 +72,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
     },
 
     async softDeleteTamInstrument(
-      actor: TamActorContext,
+      actor: RequestActorContext,
       instrumentId: string,
       input: SoftDeleteTamInstrumentInput
     ): Promise<TamArchiveResultDto> {
@@ -93,7 +92,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
 
       const archived = await deps.runInTransaction(
         async (tx) =>
-          await deps.questionsRepository.softDeleteInstrument(
+          await deps.repository.softDeleteInstrument(
             {
               recordId: existing.id,
               actorId: actor.actorId,

@@ -4,7 +4,7 @@ import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { tutorSessions, user } from '@/server/db/schema'
 import type { ExperimentGroup, UserRole } from '@/shared/constants'
-import type { InsertUserRowInput, UserRowRecord } from './users.types'
+import type { InsertUserRowInput, ListUsersFilter, UserRowRecord } from './users.types'
 
 const USER_SELECT_FIELDS = {
   id: user.id,
@@ -22,59 +22,31 @@ const USER_SELECT_FIELDS = {
   createdAt: user.createdAt
 }
 
-export interface ListUsersFilter {
-  page: number
-  limit: number
-  search?: string
-  role?: UserRole
-  experimentGroup?: ExperimentGroup
-  banned?: boolean
-  includeDeleted?: boolean
-}
-
-const USER_FILTER_KEYS = ['includeDeleted', 'role', 'experimentGroup', 'banned', 'search'] as const
-
 function buildUsersWhereClause(filter: ListUsersFilter): SQL | undefined {
   const conditions: SQL[] = []
-
-  for (const key of USER_FILTER_KEYS) {
-    switch (key) {
-      case 'includeDeleted':
-        if (!filter.includeDeleted) {
-          conditions.push(isNull(user.deletedAt))
-        }
-        break
-      case 'role':
-        if (filter.role) {
-          conditions.push(eq(user.role, filter.role))
-        }
-        break
-      case 'experimentGroup':
-        if (filter.experimentGroup) {
-          conditions.push(eq(user.experimentGroup, filter.experimentGroup))
-        }
-        break
-      case 'banned':
-        if (filter.banned !== undefined) {
-          conditions.push(eq(user.banned, filter.banned))
-        }
-        break
-      case 'search':
-        if (filter.search) {
-          const pattern = `%${filter.search}%`
-          const searchCond = or(
-            ilike(user.name, pattern),
-            ilike(user.nim, pattern),
-            ilike(user.email, pattern)
-          )
-          if (searchCond) {
-            conditions.push(searchCond)
-          }
-        }
-        break
+  if (!filter.includeDeleted) {
+    conditions.push(isNull(user.deletedAt))
+  }
+  if (filter.role) {
+    conditions.push(eq(user.role, filter.role))
+  }
+  if (filter.experimentGroup) {
+    conditions.push(eq(user.experimentGroup, filter.experimentGroup))
+  }
+  if (filter.banned !== undefined) {
+    conditions.push(eq(user.banned, filter.banned))
+  }
+  if (filter.search) {
+    const pattern = `%${filter.search}%`
+    const searchCond = or(
+      ilike(user.name, pattern),
+      ilike(user.nim, pattern),
+      ilike(user.email, pattern)
+    )
+    if (searchCond) {
+      conditions.push(searchCond)
     }
   }
-
   return conditions.length > 0 ? and(...conditions) : undefined
 }
 

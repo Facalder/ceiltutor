@@ -5,7 +5,7 @@ import {
   isUniqueConstraintError,
   NotFoundError
 } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
   CreateLabSessionInput,
@@ -20,10 +20,9 @@ import {
   getDefaultLabSessionsServiceDeps,
   type LabSessionsServiceDeps,
   recordLabSessionAudit,
-  requireActiveLabSession
+  requireActiveLabSession,
+  toLabSessionDtoForRole
 } from './lab-sessions.helpers'
-import { toLabSessionDtoForRole } from './lab-sessions.mapper'
-import type { LabSessionActorContext } from './lab-sessions.types'
 
 export function createLabSessionsService(customDeps?: Partial<LabSessionsServiceDeps>) {
   const deps: LabSessionsServiceDeps = {
@@ -33,7 +32,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
 
   return {
     async listLabSessions(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       query: ListLabSessionsQuery
     ): Promise<OffsetPageResult<LabSessionDto>> {
       assertRolePermission(actor.actorRole, 'lab_session:read')
@@ -51,10 +50,10 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
           limit,
           search: query.search,
           meetingNumber: query.meetingNumber,
-          targetCondition: actor.actorRole === 'admin' ? query.targetCondition : undefined,
+          targetCondition: query.targetCondition,
           isActive: query.isActive,
           isGateOpen: query.isGateOpen,
-          includeDeleted: actor.actorRole === 'admin' ? query.includeDeleted : false
+          includeDeleted: query.includeDeleted
         },
         undefined,
         actor.requestId ?? undefined
@@ -70,7 +69,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
     },
 
     async getLabSessionById(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       labSessionId: string
     ): Promise<LabSessionDto> {
       assertRolePermission(actor.actorRole, 'lab_session:read')
@@ -79,7 +78,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
     },
 
     async createLabSession(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       input: CreateLabSessionInput
     ): Promise<LabSessionDto> {
       assertRolePermission(actor.actorRole, 'lab_session:manage')
@@ -135,7 +134,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
     },
 
     async updateLabSession(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       labSessionId: string,
       input: UpdateLabSessionInput
     ): Promise<LabSessionDto> {
@@ -161,7 +160,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
       try {
         const updated = await deps.runInTransaction(async (tx) => {
           if (input.targetCondition && input.targetCondition !== existing.targetCondition) {
-            const linked = await deps.opsRepository.countLinkedActivity(
+            const linked = await deps.repository.countLinkedActivity(
               existing.id,
               tx,
               actor.requestId ?? undefined
@@ -174,7 +173,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
           }
 
           if (input.isActive === false) {
-            await deps.opsRepository.revokeOpenAuthSessionsForLabSession(
+            await deps.repository.revokeOpenAuthSessionsForLabSession(
               existing.id,
               now,
               actor.actorId,
@@ -226,7 +225,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
     },
 
     async softDeleteLabSession(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       labSessionId: string,
       input: SoftDeleteLabSessionInput
     ): Promise<LabSessionArchiveResultDto> {
@@ -236,7 +235,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
       const now = deps.now()
 
       const archived = await deps.runInTransaction(async (tx) => {
-        await deps.opsRepository.revokeOpenAuthSessionsForLabSession(
+        await deps.repository.revokeOpenAuthSessionsForLabSession(
           existing.id,
           now,
           actor.actorId,
@@ -244,7 +243,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
           tx,
           actor.requestId ?? undefined
         )
-        return await deps.opsRepository.softDeleteLabSession(
+        return await deps.repository.softDeleteLabSession(
           {
             recordId: existing.id,
             actorId: actor.actorId,

@@ -3,17 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { assembleStage2SystemPrompt } from '@/server/modules/prompts/prompts.assembler'
-import { createPromptsPreviewService } from '@/server/modules/prompts/prompts.preview.service'
+import type { PromptConfigRowRecord } from '@/server/modules/prompts/prompts.types'
 import { createPromptsService } from '@/server/modules/prompts/prompts.service'
-import type {
-  PromptActorContext,
-  PromptConfigRowRecord
-} from '@/server/modules/prompts/prompts.types'
 import { resolvePolicyDirective } from '@/server/policy'
 import { createPromptConfigSchema } from '@/shared/prompts'
 
-function makeActor(role: PromptActorContext['actorRole'] = 'admin'): PromptActorContext {
+function makeActor(role: RequestActorContext['actorRole'] = 'admin'): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -79,21 +76,20 @@ function createFakePromptsEnv() {
       if (!existing || existing.deletedAt !== null) throw new NotFoundError()
       store.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: '99999999-9999-4999-8999-999999999999', deletedAt: now }
-    }),
-    insertPromptAuditLog: vi.fn(async (input) => {
-      audits.push(input.action)
     })
   }
 
   const service = createPromptsService({
     repository: repository as never,
+    recordAuditLog: vi.fn(async (_actor, entry) => {
+      audits.push(entry.action)
+    }),
     runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
     now: () => now,
     clampLimit: (limit?: number) => Math.min(limit ?? 20, 100)
   })
-  const previewService = createPromptsPreviewService({ repository: repository as never })
 
-  return { service, previewService, audits }
+  return { service, audits }
 }
 
 describe('prompts module service and assembler', () => {
@@ -129,7 +125,7 @@ describe('prompts module service and assembler', () => {
 
     await expect(env.service.createPromptConfig(admin, input)).rejects.toThrow(ConflictError)
 
-    const previewTreatment = await env.previewService.previewPromptAssembly(admin, created.id, {
+    const previewTreatment = await env.service.previewPromptAssembly(admin, created.id, {
       condition: 'treatment',
       lockedCeiling: 'HC2',
       allowDirectSolution: false,
@@ -142,7 +138,7 @@ describe('prompts module service and assembler', () => {
     expect(previewTreatment.responseSystemPrompt).toContain('<HINT_CEILING_POLICY>')
     expect(previewTreatment.responseSystemPrompt).toContain('HC2')
 
-    const previewControl = await env.previewService.previewPromptAssembly(admin, created.id, {
+    const previewControl = await env.service.previewPromptAssembly(admin, created.id, {
       condition: 'control',
       lockedCeiling: 'HC3',
       allowDirectSolution: false,

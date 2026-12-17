@@ -1,63 +1,31 @@
 import 'server-only'
-import type {
-  ExperimentGroup,
-  HintCeiling,
-  ProgrammingLanguage,
-  SessionStatus,
-  UserRole
-} from '@/shared/constants'
-import type { ProblemTestCaseDto } from '@/shared/problems'
-import type { ProcessEvidence } from '@/shared/policy'
+import type { labSessions, problems, tutorSessions } from '@/server/db/schema'
+import type { SessionStatus } from '@/shared/constants'
 
-export interface TutorSessionActorContext {
-  actorId: string
-  actorRole: UserRole
-  labSessionId: string | null
-  requestId: string | null
-}
+export type TutorSessionProblemRecord = Pick<
+  typeof problems.$inferSelect,
+  | 'id'
+  | 'code'
+  | 'version'
+  | 'title'
+  | 'language'
+  | 'meetingNumber'
+  | 'topic'
+  | 'bugCategory'
+  | 'description'
+  | 'starterCode'
+  | 'testCases'
+>
 
-export interface TutorSessionProblemRecord {
-  id: string
-  code: string
-  version: string
-  title: string
-  language: ProgrammingLanguage
-  meetingNumber: number
-  topic: string
-  bugCategory: string
-  description: string
-  starterCode: string
-  testCases: ProblemTestCaseDto[]
-}
+export type TutorSessionLabGateRecord = Pick<
+  typeof labSessions.$inferSelect,
+  'id' | 'meetingNumber' | 'isActive' | 'startsAt' | 'endsAt'
+>
 
-export interface TutorSessionLabGateRecord {
-  id: string
-  meetingNumber: number
-  isActive: boolean
-  startsAt: Date | null
-  endsAt: Date | null
-}
-
-export interface TutorSessionRowRecord {
-  id: string
-  userId: string
-  problemId: string
-  labSessionId: string | null
-  policyConfigId: string | null
-  promptConfigId: string | null
-  problemVersion: string
-  condition: ExperimentGroup
-  language: ProgrammingLanguage
-  meetingNumber: number
-  currentCeiling: HintCeiling
-  cumulativeEvidence: ProcessEvidence
-  turnCount: number
-  status: SessionStatus
-  startedAt: Date
-  lastActivityAt: Date
-  endedAt: Date | null
-  deletedAt: Date | null
-}
+export type TutorSessionRowRecord = Omit<
+  typeof tutorSessions.$inferSelect,
+  'deletedBy' | 'restoredAt' | 'restoredBy' | 'createdAt' | 'updatedAt'
+>
 
 export interface TutorSessionListRow extends TutorSessionRowRecord {
   problemCode: string
@@ -77,16 +45,28 @@ export interface TutorSessionTurnRow {
   createdAt: Date
 }
 
-export interface InsertTutorSessionRowInput {
-  userId: string
-  problemId: string
-  labSessionId: string | null
+export type InsertTutorSessionRowInput = Pick<
+  typeof tutorSessions.$inferInsert,
+  | 'userId'
+  | 'problemId'
+  | 'labSessionId'
+  | 'policyConfigId'
+  | 'promptConfigId'
+  | 'problemVersion'
+  | 'condition'
+  | 'language'
+  | 'meetingNumber'
+  | 'currentCeiling'
+  | 'cumulativeEvidence'
+> & {
   policyConfigId: string
   promptConfigId: string
-  problemVersion: string
-  condition: ExperimentGroup
-  language: ProgrammingLanguage
-  meetingNumber: number
-  currentCeiling: HintCeiling
-  cumulativeEvidence: ProcessEvidence
+}
+
+export interface ListOwnTutorSessionsFilter {
+  userId: string
+  page: number
+  limit: number
+  status?: SessionStatus
+  meetingNumber?: number
 }

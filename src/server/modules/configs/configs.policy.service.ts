@@ -1,6 +1,7 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
+import { bumpVersionedCacheToken } from '@/server/cache/versioned'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import { validatePolicyConfigConsistency } from '@/server/policy'
 import type {
@@ -13,13 +14,25 @@ import type {
   UpdatePolicyConfigInput
 } from '@/shared/configs'
 import {
-  bumpResolutionCacheVersion,
+  CONFIG_RESOLUTION_VERSION_KEY,
   type ConfigsServiceDeps,
   getDefaultConfigsServiceDeps,
-  recordConfigAudit
+  toPolicyConfigDto
 } from './configs.helpers'
-import { toPolicyConfigDto } from './configs.mapper'
-import type { ConfigActorContext, PolicyConfigRowRecord } from './configs.types'
+import { configsPolicyRepository } from './configs.policy.repository'
+import type { PolicyConfigRowRecord } from './configs.types'
+
+export async function findRuntimePolicyConfigById(
+  policyId: string,
+  requestId: string | null = null
+): Promise<PolicyConfigRowRecord | null> {
+  return await configsPolicyRepository.findPolicyConfigById(
+    policyId,
+    false,
+    undefined,
+    requestId ?? undefined
+  )
+}
 
 async function requirePolicyConfig(
   deps: ConfigsServiceDeps,
@@ -61,7 +74,7 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
 
   return {
     async listPolicyConfigs(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       query: ListPolicyConfigsQuery
     ): Promise<OffsetPageResult<PolicyConfigDto>> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -82,16 +95,16 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
     },
 
     async getPolicyConfigById(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       policyId: string
     ): Promise<PolicyConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      const found = await requirePolicyConfig(deps, policyId, actor.requestId)
+      const found = await requirePolicyConfig(deps, policyId, actor.requestId ?? null)
       return toPolicyConfigDto(found)
     },
 
     async createPolicyConfig(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       input: CreatePolicyConfigInput
     ): Promise<PolicyConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
@@ -109,42 +122,37 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
       const created = await deps.runInTransaction(async (tx) => {
         const inserted = await deps.policyRepository.insertPolicyConfig(
           {
-            version: input.version,
-            name: input.name,
-            enableHintCeiling: input.enableHintCeiling,
-            maxCeiling: input.maxCeiling,
-            requireExpectedOutputForHc1: input.requireExpectedOutputForHc1,
-            requireTracingForHc2: input.requireTracingForHc2,
-            requireHypothesisForHc3: input.requireHypothesisForHc3,
-            rulesConfig: input.rulesConfig,
-            isActive: input.isActive,
+            ...input,
             createdBy: actor.actorId,
             updatedBy: actor.actorId
           },
           tx,
           actor.requestId ?? undefined
         )
-        await recordConfigAudit(deps, tx, actor, {
-          action: 'policy_configs.created',
-          entityType: 'policy_configs',
-          entityId: inserted.id,
-          beforeState: null,
-          afterState: { version: inserted.version, isActive: inserted.isActive }
-        })
+        await deps.recordAuditLog(
+          actor,
+          {
+            action: 'policy_configs.created',
+            entityType: 'policy_configs',
+            entityId: inserted.id,
+            afterState: { version: inserted.version, isActive: inserted.isActive }
+          },
+          tx
+        )
         return inserted
       })
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return toPolicyConfigDto(created)
     },
 
     async updatePolicyConfig(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       policyId: string,
       input: UpdatePolicyConfigInput
     ): Promise<PolicyConfigDto> {
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requirePolicyConfig(deps, policyId, actor.requestId)
+      const existing = await requirePolicyConfig(deps, policyId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Konfigurasi policy sudah dibekukan dan tidak dapat diubah')
       }
@@ -184,27 +192,31 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
         if (!saved) {
           throw new NotFoundError('Konfigurasi policy tidak ditemukan')
         }
-        await recordConfigAudit(deps, tx, actor, {
-          action: 'policy_configs.updated',
-          entityType: 'policy_configs',
-          entityId: saved.id,
-          beforeState: { version: existing.version, isActive: existing.isActive },
-          afterState: { version: saved.version, isActive: saved.isActive }
-        })
+        await deps.recordAuditLog(
+          actor,
+          {
+            action: 'policy_configs.updated',
+            entityType: 'policy_configs',
+            entityId: saved.id,
+            beforeState: { version: existing.version, isActive: existing.isActive },
+            afterState: { version: saved.version, isActive: saved.isActive }
+          },
+          tx
+        )
         return saved
       })
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return toPolicyConfigDto(updated)
     },
 
     async freezePolicyConfig(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       policyId: string,
       input: FreezePolicyConfigInput
     ): Promise<PolicyConfigDto> {
       assertRolePermission(actor.actorRole, 'config:freeze')
-      const existing = await requirePolicyConfig(deps, policyId, actor.requestId)
+      const existing = await requirePolicyConfig(deps, policyId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ConflictError('Konfigurasi policy sudah dibekukan sebelumnya')
       }
@@ -223,29 +235,33 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
         if (!updated) {
           throw new ConflictError('Konfigurasi policy sudah dibekukan atau tidak tersedia')
         }
-        await recordConfigAudit(deps, tx, actor, {
-          action: 'policy_configs.frozen',
-          entityType: 'policy_configs',
-          entityId: updated.id,
-          beforeState: { isFrozen: false },
-          afterState: { isFrozen: true, frozenAt: now.toISOString() },
-          reason: input.reason ?? null
-        })
+        await deps.recordAuditLog(
+          actor,
+          {
+            action: 'policy_configs.frozen',
+            entityType: 'policy_configs',
+            entityId: updated.id,
+            beforeState: { isFrozen: false },
+            afterState: { isFrozen: true, frozenAt: now.toISOString() },
+            reason: input.reason ?? null
+          },
+          tx
+        )
         return updated
       })
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return toPolicyConfigDto(frozen)
     },
 
     async softDeletePolicyConfig(
-      actor: ConfigActorContext,
+      actor: RequestActorContext,
       policyId: string,
       input: SoftDeletePolicyConfigInput
     ): Promise<ConfigArchiveResultDto> {
       assertRolePermission(actor.actorRole, 'trash:manage')
       assertRolePermission(actor.actorRole, 'config:manage')
-      const existing = await requirePolicyConfig(deps, policyId, actor.requestId)
+      const existing = await requirePolicyConfig(deps, policyId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Konfigurasi policy yang sudah dibekukan tidak dapat dihapus')
       }
@@ -264,7 +280,7 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
           )
       )
 
-      await bumpResolutionCacheVersion(deps)
+      await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps.cacheOps)
       return {
         id: existing.id,
         archiveId: archived.archiveId,

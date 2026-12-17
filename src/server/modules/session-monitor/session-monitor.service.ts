@@ -1,7 +1,8 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import {
   buildCursorPage,
   buildOffsetPage,
@@ -21,15 +22,12 @@ import type {
 } from '@/shared/session-monitor'
 import { sessionMonitorLogsRepository } from './session-monitor.logs.repository'
 import { sessionMonitorRepository } from './session-monitor.repository'
-import type {
-  MonitorActiveSessionRow,
-  SessionAccessLogRow,
-  SessionMonitorActorContext
-} from './session-monitor.types'
+import type { MonitorActiveSessionRow, SessionAccessLogRow } from './session-monitor.types'
 
 export interface SessionMonitorServiceDeps {
   repository: typeof sessionMonitorRepository
   logsRepository: typeof sessionMonitorLogsRepository
+  recordAuditLog: typeof insertAuditLog
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
@@ -39,6 +37,7 @@ function getDefaultDeps(): SessionMonitorServiceDeps {
   return {
     repository: sessionMonitorRepository,
     logsRepository: sessionMonitorLogsRepository,
+    recordAuditLog: insertAuditLog,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit
@@ -99,7 +98,7 @@ export function createSessionMonitorService(customDeps?: Partial<SessionMonitorS
 
   return {
     async listActiveSessions(
-      actor: SessionMonitorActorContext,
+      actor: RequestActorContext,
       query: ListActiveMonitorSessionsQuery
     ): Promise<OffsetPageResult<MonitorActiveSessionDto>> {
       assertRolePermission(actor.actorRole, 'session_monitor:read')
@@ -121,7 +120,7 @@ export function createSessionMonitorService(customDeps?: Partial<SessionMonitorS
     },
 
     async unlockSession(
-      actor: SessionMonitorActorContext,
+      actor: RequestActorContext,
       sessionId: string,
       input: UnlockMonitorSessionInput
     ): Promise<UnlockMonitorSessionResultDto> {
@@ -161,25 +160,21 @@ export function createSessionMonitorService(customDeps?: Partial<SessionMonitorS
             sessionId: target.sessionId,
             labSessionId: target.labSessionId,
             reason: input.reason,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent,
-            requestId: actor.requestId
+            ipAddress: actor.ipAddress ?? null,
+            userAgent: actor.userAgent ?? null,
+            requestId: actor.requestId ?? null
           },
           tx
         )
-        await deps.logsRepository.insertAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'session_monitor.session_unlocked',
             entityType: 'session',
             entityId: target.sessionId,
             beforeState: { isRevoked: false },
             afterState: { isRevoked: true, revokedAt: now.toISOString() },
-            reason: input.reason,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            reason: input.reason
           },
           tx
         )
@@ -193,7 +188,7 @@ export function createSessionMonitorService(customDeps?: Partial<SessionMonitorS
     },
 
     async listAccessLogs(
-      actor: SessionMonitorActorContext,
+      actor: RequestActorContext,
       query: ListSessionAccessLogsQuery
     ): Promise<CursorPageResult<SessionAccessLogDto>> {
       assertRolePermission(actor.actorRole, 'session_monitor:read')
@@ -222,7 +217,7 @@ export function createSessionMonitorService(customDeps?: Partial<SessionMonitorS
     },
 
     async reviewAccessLog(
-      actor: SessionMonitorActorContext,
+      actor: RequestActorContext,
       logId: string,
       input: ReviewAccessLogInput
     ): Promise<SessionAccessLogDto> {
@@ -254,19 +249,15 @@ export function createSessionMonitorService(customDeps?: Partial<SessionMonitorS
         if (!saved) {
           throw new ConflictError('Log akses sesi sudah ditandai ter-review sebelumnya')
         }
-        await deps.logsRepository.insertAuditLog(
+        await deps.recordAuditLog(
+          actor,
           {
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
             action: 'session_monitor.access_log_reviewed',
             entityType: 'session_access_logs',
             entityId: saved.id,
             beforeState: { reviewedAt: null },
             afterState: { reviewedAt: now.toISOString(), reviewedBy: actor.actorId },
-            reason: input.notes ?? null,
-            requestId: actor.requestId,
-            ipAddress: actor.ipAddress,
-            userAgent: actor.userAgent
+            reason: input.notes ?? null
           },
           tx
         )

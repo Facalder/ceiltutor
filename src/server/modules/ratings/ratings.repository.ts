@@ -35,7 +35,7 @@ export const ratingsRepository = {
   async listBlindTurnsCursor(
     filter: {
       limit: number
-      raterId: string
+      raterId?: string
       cursorCreatedAt?: Date
       cursorId?: string
       problemId?: string
@@ -48,7 +48,7 @@ export const ratingsRepository = {
     if (filter.problemId) {
       conditions.push(eq(tutorSessions.problemId, filter.problemId))
     }
-    if (filter.onlyUnratedByMe) {
+    if (filter.onlyUnratedByMe && filter.raterId) {
       conditions.push(
         notExists(
           executor

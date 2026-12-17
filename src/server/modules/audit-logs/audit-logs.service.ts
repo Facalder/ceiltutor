@@ -1,6 +1,6 @@
 import 'server-only'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import {
   buildCursorPage,
   clampPageLimit,
@@ -9,24 +9,11 @@ import {
 } from '@/server/db/pagination'
 import type { AuditLogItemDto, ListAuditLogsQuery } from '@/shared/audit-logs'
 import { auditLogsRepository } from './audit-logs.repository'
-import type { AuditLogActorContext, AuditLogRow } from './audit-logs.types'
+import type { AuditLogRow } from './audit-logs.types'
 
 function toAuditLogDto(row: AuditLogRow): AuditLogItemDto {
   return {
-    id: row.id,
-    actorId: row.actorId,
-    actorRole: row.actorRole,
-    actorName: row.actorName,
-    actorEmail: row.actorEmail,
-    action: row.action,
-    entityType: row.entityType,
-    entityId: row.entityId,
-    beforeState: row.beforeState,
-    afterState: row.afterState,
-    reason: row.reason,
-    requestId: row.requestId,
-    ipAddress: row.ipAddress,
-    userAgent: row.userAgent,
+    ...row,
     createdAt: row.createdAt.toISOString()
   }
 }
@@ -51,7 +38,7 @@ export function createAuditLogsService(customDeps?: Partial<AuditLogsServiceDeps
 
   return {
     async listAuditLogs(
-      actor: AuditLogActorContext,
+      actor: RequestActorContext,
       query: ListAuditLogsQuery
     ): Promise<CursorPageResult<AuditLogItemDto>> {
       assertRolePermission(actor.actorRole, 'audit:read')
@@ -86,7 +73,7 @@ export function createAuditLogsService(customDeps?: Partial<AuditLogsServiceDeps
       )
     },
 
-    async getAuditLogDetail(actor: AuditLogActorContext, id: string): Promise<AuditLogItemDto> {
+    async getAuditLogDetail(actor: RequestActorContext, id: string): Promise<AuditLogItemDto> {
       assertRolePermission(actor.actorRole, 'audit:read')
       const found = await deps.repository.findAuditLogById(
         id,

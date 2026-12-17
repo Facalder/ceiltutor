@@ -3,17 +3,17 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { createConfigsBindingsService } from '@/server/modules/configs/configs.bindings.service'
-import { createConfigsPolicyService } from '@/server/modules/configs/configs.policy.service'
-import { createConfigsSimulationService } from '@/server/modules/configs/configs.simulation.service'
 import type {
-  ConfigActorContext,
   ConfigBindingRowRecord,
   PolicyConfigRowRecord
 } from '@/server/modules/configs/configs.types'
+import { createConfigsPolicyService } from '@/server/modules/configs/configs.policy.service'
+import { createConfigsSimulationService } from '@/server/modules/configs/configs.simulation.service'
 import { createPolicyConfigSchema, createConfigBindingSchema } from '@/shared/configs'
 
-function makeActor(role: ConfigActorContext['actorRole'] = 'admin'): ConfigActorContext {
+function makeActor(role: RequestActorContext['actorRole'] = 'admin'): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -84,9 +84,6 @@ function createFakeConfigEnv() {
       if (!existing || existing.deletedAt !== null) throw new NotFoundError()
       policies.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: nextId('9'), deletedAt: now }
-    }),
-    insertConfigAuditLog: vi.fn(async (input) => {
-      audits.push({ action: input.action, entityId: input.entityId })
     })
   }
 
@@ -130,24 +127,35 @@ function createFakeConfigEnv() {
   }
 
   let versionCounter = 1
-  const sharedDeps = {
-    policyRepository: policyRepository as never,
-    bindingsRepository: bindingsRepository as never,
-    runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
-    now: () => now,
-    clampLimit: (limit?: number) => Math.min(limit ?? 20, 100),
-    getMaxPageLimit: () => 100,
+  const cacheOps = {
     getCache: async <T>(key: string) => (cache.get(key) as T | undefined) ?? null,
     setCache: async <T>(key: string, value: T) => {
       cache.set(key, value)
     },
     newVersionToken: () => `v-${++versionCounter}`
   }
+  const sharedDeps = {
+    policyRepository: policyRepository as never,
+    bindingsRepository: bindingsRepository as never,
+    recordAuditLog: vi.fn(async (_actor, entry) => {
+      audits.push({ action: entry.action, entityId: entry.entityId ?? '' })
+    }),
+    runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
+    now: () => now,
+    clampLimit: (limit?: number) => Math.min(limit ?? 20, 100),
+    getMaxPageLimit: () => 100,
+    cacheOps
+  }
+
+  const bindingsService = createConfigsBindingsService(sharedDeps)
 
   return {
     policyService: createConfigsPolicyService(sharedDeps),
-    bindingsService: createConfigsBindingsService(sharedDeps),
-    simulationService: createConfigsSimulationService(sharedDeps),
+    bindingsService,
+    simulationService: createConfigsSimulationService({
+      ...sharedDeps,
+      resolveEffectivePolicy: (ctx, reqId) => bindingsService.resolveEffectivePolicy(ctx, reqId)
+    }),
     bindingsRepository,
     audits
   }
@@ -259,23 +267,19 @@ describe('configs policy and bindings services', () => {
     await env.bindingsService.resolveEffectivePolicy({ condition: 'pilot' })
     expect(env.bindingsRepository.listActiveCandidateBindings).toHaveBeenCalledTimes(2)
 
-    const simulation = await env.simulationService.simulatePolicy(
-      admin,
-      {
-        condition: 'pilot',
-        turnIndex: 1,
-        previousCeiling: 'HC0',
-        extractedEvidence: {
-          hasSymptom: true,
-          hasExpectedOutput: true,
-          hasActualOutput: true,
-          hasTracingResult: true,
-          hasHypothesis: true
-        },
-        isDirectSolutionAttempt: false
+    const simulation = await env.simulationService.simulatePolicy(admin, {
+      condition: 'pilot',
+      turnIndex: 1,
+      previousCeiling: 'HC0',
+      extractedEvidence: {
+        hasSymptom: true,
+        hasExpectedOutput: true,
+        hasActualOutput: true,
+        hasTracingResult: true,
+        hasHypothesis: true
       },
-      (ctx, reqId) => env.bindingsService.resolveEffectivePolicy(ctx, reqId)
-    )
+      isDirectSolutionAttempt: false
+    })
 
     expect(simulation.policyVersion).toBe('v1.0.0-pilot')
     expect(simulation.computedCeiling).toBe('HC3')

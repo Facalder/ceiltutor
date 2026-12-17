@@ -4,13 +4,13 @@ vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
 import type { DbTransaction } from '@/server/db'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import type { ratingsConsensusRepository } from '@/server/modules/ratings/ratings.consensus.repository'
 import { createRatingsConsensusService } from '@/server/modules/ratings/ratings.consensus.service'
 import type { ratingsRepository } from '@/server/modules/ratings/ratings.repository'
 import { createRatingsService } from '@/server/modules/ratings/ratings.service'
-import type { RatingsActorContext } from '@/server/modules/ratings/ratings.types'
 
-const RATER_A: RatingsActorContext = {
+const RATER_A: RequestActorContext = {
   actorId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   actorRole: 'moderator',
   requestId: 'req-1',
@@ -18,7 +18,7 @@ const RATER_A: RatingsActorContext = {
   userAgent: 'vitest'
 }
 
-const ADMIN_ACTOR: RatingsActorContext = {
+const ADMIN_ACTOR: RequestActorContext = {
   actorId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   actorRole: 'admin',
   requestId: 'req-2',
@@ -69,9 +69,7 @@ describe('ratings and consensus services', () => {
 
     const service = createRatingsService({
       repository: fakeRepo,
-      runInTransaction: (fn) => fn({} as DbTransaction),
-      clampLimit: () => 1,
-      getMaxPageLimit: () => 100
+      clampLimit: () => 1
     })
 
     const page = await service.listBlindQueue(RATER_A, { limit: 1 })
@@ -96,9 +94,7 @@ describe('ratings and consensus services', () => {
 
     const service = createRatingsService({
       repository: fakeRepo,
-      runInTransaction: (fn) => fn({} as DbTransaction),
       clampLimit: () => 20,
-      getMaxPageLimit: () => 100,
       getPseudonymSecret: () => 'test-pseudonym-secret'
     })
 
@@ -202,13 +198,13 @@ describe('ratings and consensus services', () => {
         agreementStatus: input.agreementStatus,
         resolutionNotes: input.resolutionNotes,
         resolvedAt: input.resolvedAt
-      })),
-      insertAuditLog
+      }))
     }
 
     const service = createRatingsConsensusService({
       repository: fakeRepo,
       consensusRepository: fakeConsensusRepo,
+      recordAuditLog: insertAuditLog,
       runInTransaction: (fn) => fn({} as DbTransaction),
       now: () => new Date('2026-12-05T02:00:00.000Z'),
       clampLimit: () => 1,

@@ -3,7 +3,7 @@ import { and, desc, eq, gt, ilike, isNull, or, sql, type SQL } from 'drizzle-orm
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { labSessions, session, sessionAccessLogs, user } from '@/server/db/schema'
-import type { MonitorActiveSessionRow } from './session-monitor.types'
+import type { ListMonitorSessionsFilter, MonitorActiveSessionRow } from './session-monitor.types'
 
 const MONITOR_SESSION_FIELDS = {
   sessionId: session.id,
@@ -20,16 +20,6 @@ const MONITOR_SESSION_FIELDS = {
   lastSeenAt: session.lastSeenAt,
   expiresAt: session.expiresAt,
   isRevoked: session.isRevoked
-}
-
-export interface ListMonitorSessionsFilter {
-  page: number
-  limit: number
-  labSessionId?: string
-  search?: string
-  includeExpired?: boolean
-  studentsOnly: boolean
-  now: Date
 }
 
 function buildMonitorSessionsWhere(filter: ListMonitorSessionsFilter): SQL {

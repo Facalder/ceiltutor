@@ -3,11 +3,12 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ForbiddenError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import type { exportsRepository } from '@/server/modules/exports/exports.repository'
+import type { exportsRq2Repository } from '@/server/modules/exports/exports.rq2.repository'
 import { createExportsService } from '@/server/modules/exports/exports.service'
-import type { ExportsActorContext } from '@/server/modules/exports/exports.types'
 
-const ADMIN_ACTOR: ExportsActorContext = {
+const ADMIN_ACTOR: RequestActorContext = {
   actorId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   actorRole: 'admin',
   requestId: 'req-2',
@@ -51,7 +52,9 @@ describe('exports service', () => {
         ],
         ratings: [],
         consensus: []
-      })),
+      }))
+    }
+    const fakeRq2Repo: typeof exportsRq2Repository = {
       fetchRq2Dataset: vi.fn(async () => ({
         responses: [
           {
@@ -68,12 +71,13 @@ describe('exports service', () => {
           { tamResponseId: 'resp-1', construct: 'PU' as const, itemCode: 'PU2', score: 5 },
           { tamResponseId: 'resp-1', construct: 'PEOU' as const, itemCode: 'PEOU1', score: 3 }
         ]
-      })),
-      insertAuditLog
+      }))
     }
 
     const service = createExportsService({
       repository: fakeExportsRepo,
+      rq2Repository: fakeRq2Repo,
+      recordAuditLog: insertAuditLog,
       now: () => new Date('2026-12-05T03:00:00.000Z'),
       getBatchSize: () => 50,
       getPseudonymSecret: () => 'test-pseudonym-secret'

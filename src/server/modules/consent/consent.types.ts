@@ -1,56 +1,55 @@
 import 'server-only'
-import type { ExperimentGroup, UserRole } from '@/shared/constants'
+import type { consentProtocols, consentRecords } from '@/server/db/schema'
+import type { ExperimentGroup } from '@/shared/constants'
 
-export interface ConsentActorContext {
-  actorId: string
-  actorRole: UserRole
-  labSessionId: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type ConsentProtocolRowRecord = Omit<
+  typeof consentProtocols.$inferSelect,
+  'createdBy' | 'updatedBy' | 'deletedBy' | 'restoredAt' | 'restoredBy'
+>
 
-export interface ConsentProtocolRowRecord {
-  id: string
-  version: string
-  title: string
-  contentMarkdown: string
-  isActive: boolean
-  isFrozen: boolean
-  frozenAt: Date | null
-  deletedAt: Date | null
-  createdAt: Date
-  updatedAt: Date
-}
-
-export interface InsertConsentProtocolRowInput {
-  version: string
-  title: string
-  contentMarkdown: string
-  isActive: boolean
+export type InsertConsentProtocolRowInput = Omit<
+  typeof consentProtocols.$inferInsert,
+  | 'id'
+  | 'isFrozen'
+  | 'frozenAt'
+  | 'deletedAt'
+  | 'deletedBy'
+  | 'restoredAt'
+  | 'restoredBy'
+  | 'createdAt'
+  | 'updatedAt'
+> & {
   createdBy: string
   updatedBy: string
 }
 
-export interface UpdateConsentProtocolRowInput {
-  version?: string
-  title?: string
-  contentMarkdown?: string
-  isActive?: boolean
+export type UpdateConsentProtocolRowInput = Partial<
+  Omit<InsertConsentProtocolRowInput, 'createdBy' | 'updatedBy'>
+> & {
   updatedBy: string
 }
 
-export interface ConsentRecordRow {
-  id: string
-  userId: string
-  consentProtocolId: string | null
-  protocolVersion: string
-  experimentGroupSnapshot: ExperimentGroup
-  accepted: boolean
-  consentedAt: Date
+export interface ListConsentProtocolsFilter {
+  page: number
+  limit: number
+  search?: string
+  isActive?: boolean
+  isFrozen?: boolean
+  includeDeleted?: boolean
 }
 
-export interface InsertConsentRecordRowInput {
+export type ConsentRecordRow = Pick<
+  typeof consentRecords.$inferSelect,
+  | 'id'
+  | 'userId'
+  | 'consentProtocolId'
+  | 'protocolVersion'
+  | 'experimentGroupSnapshot'
+  | 'accepted'
+  | 'consentedAt'
+>
+
+export type InsertConsentRecordRowInput = {
   userId: string
   consentProtocolId: string
   protocolVersion: string
@@ -58,17 +57,4 @@ export interface InsertConsentRecordRowInput {
   ipAddress: string | null
   userAgent: string | null
   consentedAt: Date
-}
-
-export interface ConsentAuditLogInput {
-  actorId: string
-  actorRole: UserRole
-  action: string
-  entityId: string
-  beforeState: Record<string, unknown> | null
-  afterState: Record<string, unknown> | null
-  reason: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
 }

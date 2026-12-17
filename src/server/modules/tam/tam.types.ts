@@ -1,91 +1,65 @@
 import 'server-only'
-import type { ExperimentGroup, TamConstruct, UserRole } from '@/shared/constants'
+import type { tamInstruments, tamQuestions, tamResponses } from '@/server/db/schema'
 
-export interface TamActorContext {
-  actorId: string
-  actorRole: UserRole
-  labSessionId: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type TamInstrumentRowRecord = Pick<
+  typeof tamInstruments.$inferSelect,
+  | 'id'
+  | 'version'
+  | 'title'
+  | 'description'
+  | 'scaleMin'
+  | 'scaleMax'
+  | 'scaleLabels'
+  | 'isActive'
+  | 'isFrozen'
+  | 'frozenAt'
+  | 'deletedAt'
+  | 'createdAt'
+  | 'updatedAt'
+>
 
-export interface TamInstrumentRowRecord {
-  id: string
-  version: string
-  title: string
-  description: string | null
-  scaleMin: number
-  scaleMax: number
-  scaleLabels: Record<string, string>
-  isActive: boolean
-  isFrozen: boolean
-  frozenAt: Date | null
-  deletedAt: Date | null
-  createdAt: Date
-  updatedAt: Date
-}
+export type InsertTamInstrumentRowInput = Pick<
+  typeof tamInstruments.$inferInsert,
+  | 'version'
+  | 'title'
+  | 'description'
+  | 'scaleMin'
+  | 'scaleMax'
+  | 'scaleLabels'
+  | 'isActive'
+  | 'createdBy'
+  | 'updatedBy'
+>
 
-export interface TamQuestionRowRecord {
-  id: string
-  instrumentId: string
-  construct: TamConstruct
-  itemCode: string
-  promptText: string
-  displayOrder: number
-  isRequired: boolean
-}
-
-export interface InsertTamInstrumentRowInput {
-  version: string
-  title: string
-  description: string | null
-  scaleMin: number
-  scaleMax: number
-  scaleLabels: Record<string, string>
-  isActive: boolean
-  createdBy: string
+export type UpdateTamInstrumentRowInput = Partial<
+  Pick<
+    typeof tamInstruments.$inferInsert,
+    'version' | 'title' | 'description' | 'scaleMin' | 'scaleMax' | 'scaleLabels' | 'isActive'
+  >
+> & {
   updatedBy: string
 }
 
-export interface UpdateTamInstrumentRowInput {
-  version?: string
-  title?: string
-  description?: string | null
-  scaleMin?: number
-  scaleMax?: number
-  scaleLabels?: Record<string, string>
+export interface ListTamInstrumentsFilter {
+  page: number
+  limit: number
+  search?: string
   isActive?: boolean
-  updatedBy: string
+  isFrozen?: boolean
+  includeDeleted?: boolean
 }
 
-export interface InsertTamQuestionRowInput {
-  instrumentId: string
-  construct: TamConstruct
-  itemCode: string
-  promptText: string
-  displayOrder: number
-  isRequired: boolean
-}
+export type TamQuestionRowRecord = Pick<
+  typeof tamQuestions.$inferSelect,
+  'id' | 'instrumentId' | 'construct' | 'itemCode' | 'promptText' | 'displayOrder' | 'isRequired'
+>
 
-export interface TamResponseRowRecord {
-  id: string
-  userId: string
-  instrumentId: string
-  condition: ExperimentGroup
-  openFeedback: string | null
-  submittedAt: Date
-}
+export type InsertTamQuestionRowInput = Pick<
+  typeof tamQuestions.$inferSelect,
+  'instrumentId' | 'construct' | 'itemCode' | 'promptText' | 'displayOrder' | 'isRequired'
+>
 
-export interface TamAuditLogInput {
-  actorId: string
-  actorRole: UserRole
-  action: string
-  entityId: string
-  beforeState: Record<string, unknown> | null
-  afterState: Record<string, unknown> | null
-  reason: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type TamResponseRowRecord = Pick<
+  typeof tamResponses.$inferSelect,
+  'id' | 'userId' | 'instrumentId' | 'condition' | 'openFeedback' | 'submittedAt'
+>

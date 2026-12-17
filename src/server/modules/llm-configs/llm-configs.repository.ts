@@ -2,12 +2,12 @@ import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, llmConfigs } from '@/server/db/schema'
+import { llmConfigs } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
 import type { UserRole } from '@/shared/constants'
 import type {
   InsertLlmConfigRowInput,
-  LlmAuditLogInput,
+  ListLlmConfigsFilter,
   LlmConfigRowRecord,
   UpdateLlmConfigRowInput
 } from './llm-configs.types'
@@ -37,15 +37,6 @@ const LLM_CONFIG_SELECT_FIELDS = {
   deletedAt: llmConfigs.deletedAt,
   createdAt: llmConfigs.createdAt,
   updatedAt: llmConfigs.updatedAt
-}
-
-export interface ListLlmConfigsFilter {
-  page: number
-  limit: number
-  search?: string
-  isActive?: boolean
-  isFrozen?: boolean
-  includeDeleted?: boolean
 }
 
 function buildLlmConfigsWhere(filter: ListLlmConfigsFilter): SQL | undefined {
@@ -239,30 +230,5 @@ export const llmConfigsRepository = {
       reason: params.reason,
       requestId: params.requestId
     })
-  },
-
-  async insertLlmAuditLog(
-    input: LlmAuditLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'llmConfigs.insertAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: input.actorId,
-          actorRole: input.actorRole,
-          action: input.action,
-          entityType: 'llm_configs',
-          entityId: input.entityId,
-          beforeState: input.beforeState,
-          afterState: input.afterState,
-          reason: input.reason,
-          requestId: input.requestId,
-          ipAddress: input.ipAddress,
-          userAgent: input.userAgent
-        }),
-      { requestId }
-    )
   }
 }

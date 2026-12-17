@@ -3,19 +3,18 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { createActivityEventsService } from '@/server/modules/activity-events/activity-events.service'
-import { createConsentService } from '@/server/modules/consent/consent.service'
-import { createConsentStudentService } from '@/server/modules/consent/consent.student.service'
 import type {
-  ConsentActorContext,
-  ConsentAuditLogInput,
   ConsentProtocolRowRecord,
   ConsentRecordRow
 } from '@/server/modules/consent/consent.types'
+import { createConsentService } from '@/server/modules/consent/consent.service'
+import { createConsentStudentService } from '@/server/modules/consent/consent.student.service'
 import { createActivityEventSchema } from '@/shared/activity-events'
 import { createConsentProtocolSchema } from '@/shared/consent'
 
-function makeActor(role: ConsentActorContext['actorRole']): ConsentActorContext {
+function makeActor(role: RequestActorContext['actorRole']): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -29,7 +28,7 @@ function makeActor(role: ConsentActorContext['actorRole']): ConsentActorContext 
 function createFakeConsentAndActivityEnv() {
   const protocols = new Map<string, ConsentProtocolRowRecord>()
   const records: ConsentRecordRow[] = []
-  const audits: ConsentAuditLogInput[] = []
+  const audits: Array<{ action: string }> = []
   const events: Array<{ eventType: string; sessionId: string | null }> = []
   let ownedSessionId: string | null = '33333333-3333-4333-8333-333333333333'
   let experimentGroup: 'treatment' | 'control' | 'pilot' | null = 'treatment'
@@ -85,9 +84,6 @@ function createFakeConsentAndActivityEnv() {
       const existing = protocols.get(recordId)
       if (existing) protocols.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: '99999999-9999-4999-8999-999999999999', deletedAt: now }
-    }),
-    insertConsentAuditLog: vi.fn(async (input: ConsentAuditLogInput) => {
-      audits.push(input)
     })
   }
 
@@ -147,6 +143,9 @@ function createFakeConsentAndActivityEnv() {
   const sharedConsentDeps = {
     repository: repository as never,
     recordsRepository: recordsRepository as never,
+    recordAuditLog: vi.fn(async (_actor, entry) => {
+      audits.push({ action: entry.action })
+    }),
     resolveEffectiveConsentProtocolId: vi.fn(async () => null),
     recordActivityEvent: (
       params: Parameters<typeof activityService.recordSystemActivityEvent>[0]

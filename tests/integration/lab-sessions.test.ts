@@ -6,7 +6,6 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createLabSessionsController } from '@/server/modules/lab-sessions/lab-sessions.controller'
@@ -149,8 +148,7 @@ function buildTestApp() {
     labSessionsRouteController: createLabSessionsController({
       service: fakeCore,
       gateService: fakeGate,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     })
   })
 }

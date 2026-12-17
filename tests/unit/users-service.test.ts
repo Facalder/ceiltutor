@@ -3,16 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import type { DbTransaction } from '@/server/db'
+import type { AuditLogEntry } from '@/server/db/audit'
 import type { UsersServiceDeps } from '@/server/modules/users/users.helpers'
+import type { UserRowRecord } from '@/server/modules/users/users.types'
 import { createUsersService } from '@/server/modules/users/users.service'
-import type {
-  UserActorContext,
-  UserAuditLogInput,
-  UserRowRecord
-} from '@/server/modules/users/users.types'
 
-const adminActor: UserActorContext = {
+const adminActor: RequestActorContext = {
   actorId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   actorRole: 'admin',
   requestId: 'req-usr-1',
@@ -20,13 +18,13 @@ const adminActor: UserActorContext = {
   userAgent: 'Vitest'
 }
 
-const moderatorActor: UserActorContext = {
+const moderatorActor: RequestActorContext = {
   ...adminActor,
   actorId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   actorRole: 'moderator'
 }
 
-const studentActor: UserActorContext = {
+const studentActor: RequestActorContext = {
   ...adminActor,
   actorId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
   actorRole: 'student'
@@ -34,7 +32,7 @@ const studentActor: UserActorContext = {
 
 function createUsersHarness() {
   const now = new Date('2026-12-04T13:00:00.000Z')
-  const auditEntries: UserAuditLogInput[] = []
+  const auditEntries: AuditLogEntry[] = []
   const credAccounts: Array<{ userId: string; passwordHash: string }> = []
   const studentCreds: Array<{ userId: string; nim: string; pinHash: string }> = []
   const roleAssignments: Array<{ userId: string; roleId: string }> = []
@@ -158,11 +156,11 @@ function createUsersHarness() {
         revokedSessionCount += 1
         return 1
       },
-      insertAuditLog: async (entry) => {
-        auditEntries.push(entry)
-      },
       softDeleteUser: async () => ({ archiveId: 'arch-1', deletedAt: now }),
       restoreUser: async () => ({ archiveId: 'arch-1', restoredAt: now, restoredCascadeCount: 0 })
+    },
+    recordAuditLog: async (_actor, entry) => {
+      auditEntries.push(entry)
     },
     hashSecret: async (plain) => `hash:${plain}`,
     runInTransaction: async <T>(fn: (tx: DbTransaction) => Promise<T>) =>

@@ -3,19 +3,19 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { createTamOpsService } from '@/server/modules/tam/tam.ops.service'
-import { createTamService } from '@/server/modules/tam/tam.service'
-import { createTamStudentService } from '@/server/modules/tam/tam.student.service'
 import type {
   InsertTamQuestionRowInput,
-  TamActorContext,
   TamInstrumentRowRecord,
   TamQuestionRowRecord,
   TamResponseRowRecord
 } from '@/server/modules/tam/tam.types'
+import { createTamService } from '@/server/modules/tam/tam.service'
+import { createTamStudentService } from '@/server/modules/tam/tam.student.service'
 import { createTamInstrumentSchema, submitTamResponseSchema } from '@/shared/tam'
 
-function makeActor(role: TamActorContext['actorRole']): TamActorContext {
+function makeActor(role: RequestActorContext['actorRole']): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -101,8 +101,7 @@ function createFakeTamEnv() {
       const existing = instruments.get(recordId)
       if (existing) instruments.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: '99999999-9999-4999-8999-999999999999', deletedAt: now }
-    }),
-    insertTamAuditLog: vi.fn(async () => {})
+    })
   }
 
   const responsesRepository = {
@@ -133,6 +132,7 @@ function createFakeTamEnv() {
     recordActivityEvent: async (params: { eventType: string }) => {
       events.push(params.eventType)
     },
+    recordAuditLog: vi.fn(async () => {}),
     runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
     now: () => now,
     clampLimit: (limit?: number) => Math.min(limit ?? 20, 100),

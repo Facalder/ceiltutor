@@ -3,14 +3,14 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { createSessionMonitorService } from '@/server/modules/session-monitor/session-monitor.service'
 import type {
   MonitorActiveSessionRow,
-  SessionAccessLogRow,
-  SessionMonitorActorContext
+  SessionAccessLogRow
 } from '@/server/modules/session-monitor/session-monitor.types'
 
-function makeActor(role: SessionMonitorActorContext['actorRole']): SessionMonitorActorContext {
+function makeActor(role: RequestActorContext['actorRole']): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -136,9 +136,6 @@ function createFakeMonitorEnv() {
       const updated = { ...log, reviewedBy, reviewedAt }
       logs.set(id, updated)
       return updated
-    }),
-    insertAuditLog: vi.fn(async (params: { action: string }) => {
-      audits.push(params.action)
     })
   }
 
@@ -146,6 +143,9 @@ function createFakeMonitorEnv() {
     service: createSessionMonitorService({
       repository: repository as never,
       logsRepository: repository as never,
+      recordAuditLog: vi.fn(async (_actor, entry) => {
+        audits.push(entry.action)
+      }),
       runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
       now: () => now,
       clampLimit: (limit?: number) => Math.min(limit ?? 20, 100)

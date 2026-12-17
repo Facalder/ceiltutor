@@ -1,57 +1,80 @@
 import 'server-only'
-import { randomUUID } from 'node:crypto'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
 import {
-  deleteCachedKeyStrict,
-  getCachedJson,
-  setCachedJson,
-  setCachedJsonStrict
-} from '@/server/cache'
-import {
-  bumpVersionedCacheToken,
   CACHE_VERSION_KEYS,
-  getVersionedCacheToken,
-  resolveDefaultVersionTtlSeconds
+  defaultVersionedCacheOps,
+  type VersionedCacheOps
 } from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
+import type { ConfigBindingDto, PolicyConfigDto } from '@/shared/configs'
 import type { ConfigScopeType, ExperimentGroup } from '@/shared/constants'
-import { type BindingReferenceKind, configsBindingsRepository } from './configs.bindings.repository'
+import { policyRulesPayloadSchema } from '@/shared/policy'
+import { configsBindingsRepository } from './configs.bindings.repository'
 import { configsPolicyRepository } from './configs.policy.repository'
-import type { ConfigActorContext } from './configs.types'
+import type {
+  BindingReferenceKind,
+  ConfigBindingRowRecord,
+  PolicyConfigRowRecord
+} from './configs.types'
 
-const CONFIG_RESOLUTION_VERSION_KEY = CACHE_VERSION_KEYS.configsPolicy
+export const CONFIG_RESOLUTION_VERSION_KEY = CACHE_VERSION_KEYS.configsPolicy
 
 export interface ConfigsServiceDeps {
   policyRepository: typeof configsPolicyRepository
   bindingsRepository: typeof configsBindingsRepository
+  recordAuditLog: typeof insertAuditLog
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
   getMaxPageLimit: () => number
-  getCache: <T>(key: string) => Promise<T | null>
-  setCache: <T>(key: string, value: T, ttlSeconds?: number) => Promise<void>
-  setCacheStrict?: <T>(key: string, value: T, ttlSeconds?: number) => Promise<void>
-  deleteCacheStrict?: (key: string) => Promise<void>
-  getVersionTtlSeconds?: () => number
-  newVersionToken: () => string
+  cacheOps: VersionedCacheOps
 }
 
 export function getDefaultConfigsServiceDeps(): ConfigsServiceDeps {
   return {
     policyRepository: configsPolicyRepository,
     bindingsRepository: configsBindingsRepository,
+    recordAuditLog: insertAuditLog,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
     getMaxPageLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
-    getCache: (key) => getCachedJson(key),
-    setCache: (key, value, ttl) => setCachedJson(key, value, ttl),
-    setCacheStrict: (key, value, ttl) => setCachedJsonStrict(key, value, ttl),
-    deleteCacheStrict: (key) => deleteCachedKeyStrict(key),
-    getVersionTtlSeconds: resolveDefaultVersionTtlSeconds,
-    newVersionToken: () => randomUUID()
+    cacheOps: defaultVersionedCacheOps
+  }
+}
+
+export function toPolicyConfigDto(row: PolicyConfigRowRecord): PolicyConfigDto {
+  const parsedRules = policyRulesPayloadSchema.safeParse(row.rulesConfig)
+  const rulesConfig = parsedRules.success ? parsedRules.data : policyRulesPayloadSchema.parse({})
+
+  return {
+    id: row.id,
+    version: row.version,
+    name: row.name,
+    enableHintCeiling: row.enableHintCeiling,
+    maxCeiling: row.maxCeiling,
+    requireExpectedOutputForHc1: row.requireExpectedOutputForHc1,
+    requireTracingForHc2: row.requireTracingForHc2,
+    requireHypothesisForHc3: row.requireHypothesisForHc3,
+    rulesConfig,
+    isActive: row.isActive,
+    isFrozen: row.isFrozen,
+    frozenAt: row.frozenAt?.toISOString() ?? null,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  }
+}
+
+export function toConfigBindingDto(row: ConfigBindingRowRecord): ConfigBindingDto {
+  return {
+    ...row,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
   }
 }
 
@@ -135,14 +158,6 @@ export async function validateBindingCrossReferences(
   }
 }
 
-export async function getResolutionCacheVersion(deps: ConfigsServiceDeps): Promise<string> {
-  return await getVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps)
-}
-
-export async function bumpResolutionCacheVersion(deps: ConfigsServiceDeps): Promise<void> {
-  await bumpVersionedCacheToken(CONFIG_RESOLUTION_VERSION_KEY, deps)
-}
-
 export function buildPolicyResolutionCacheKey(
   version: string,
   context: {
@@ -158,36 +173,4 @@ export function buildPolicyResolutionCacheKey(
     context.labSessionId ?? 'none',
     context.sessionId ?? 'none'
   ].join(':')
-}
-
-export async function recordConfigAudit(
-  deps: ConfigsServiceDeps,
-  tx: DbTransaction,
-  actor: ConfigActorContext,
-  details: {
-    action: string
-    entityType: 'policy_configs' | 'config_bindings'
-    entityId: string
-    beforeState: Record<string, unknown> | null
-    afterState: Record<string, unknown> | null
-    reason?: string | null
-  }
-): Promise<void> {
-  await deps.policyRepository.insertConfigAuditLog(
-    {
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
-      action: details.action,
-      entityType: details.entityType,
-      entityId: details.entityId,
-      beforeState: details.beforeState,
-      afterState: details.afterState,
-      reason: details.reason ?? null,
-      requestId: actor.requestId,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent
-    },
-    tx,
-    actor.requestId ?? undefined
-  )
 }

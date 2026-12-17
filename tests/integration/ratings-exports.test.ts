@@ -6,7 +6,6 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createExportsController } from '@/server/modules/exports/exports.controller'
@@ -149,13 +148,11 @@ function buildRatingsExportsApp() {
     ratingsRouteController: createRatingsController({
       service: fakeRatings,
       consensusService: fakeConsensus,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     }),
     exportsRouteController: createExportsController({
       service: fakeExports,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     })
   })
 }

@@ -1,5 +1,6 @@
 import 'server-only'
 import { ForbiddenError, NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import {
   bumpVersionedCacheToken,
   CACHE_VERSION_KEYS,
@@ -8,6 +9,7 @@ import {
   type VersionedCacheOps
 } from '@/server/cache/versioned'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
+import { type AuditLogEntry, insertAuditLog } from '@/server/db/audit'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
 import { activityEventsService } from '@/server/modules/activity-events/activity-events.service'
@@ -17,21 +19,20 @@ import {
   type ExperimentGroup,
   MAX_TAM_QUESTIONS_PER_INSTRUMENT
 } from '@/shared/constants'
-import type { StudentTamInstrumentDto } from '@/shared/tam'
-import { toStudentTamInstrumentDto } from './tam.mapper'
+import type { AdminTamInstrumentDto, StudentTamInstrumentDto, TamQuestionDto } from '@/shared/tam'
 import { tamQuestionsRepository } from './tam.questions.repository'
 import { tamRepository } from './tam.repository'
 import { tamResponsesRepository } from './tam.responses.repository'
-import type { TamActorContext, TamInstrumentRowRecord, TamQuestionRowRecord } from './tam.types'
+import type { TamInstrumentRowRecord, TamQuestionRowRecord } from './tam.types'
 
 export interface TamServiceDeps {
   repository: typeof tamRepository
   questionsRepository: typeof tamQuestionsRepository
   responsesRepository: typeof tamResponsesRepository
   resolveEffectiveTamInstrumentId: (context: {
-    labSessionId: string | null
+    labSessionId?: string | null
     condition: ExperimentGroup
-    requestId: string | null
+    requestId?: string | null
   }) => Promise<string | null>
   recordActivityEvent: (
     params: {
@@ -44,6 +45,11 @@ export interface TamServiceDeps {
     },
     executor?: DbExecutor
   ) => Promise<unknown>
+  recordAuditLog: (
+    actor: RequestActorContext,
+    entry: AuditLogEntry,
+    executor?: DbExecutor
+  ) => Promise<void>
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
@@ -51,18 +57,60 @@ export interface TamServiceDeps {
   cacheOps?: VersionedCacheOps
 }
 
+export function toTamQuestionDto(row: TamQuestionRowRecord): TamQuestionDto {
+  return {
+    id: row.id,
+    construct: row.construct,
+    itemCode: row.itemCode,
+    promptText: row.promptText,
+    displayOrder: row.displayOrder,
+    isRequired: row.isRequired
+  }
+}
+
+export function toStudentTamInstrumentDto(
+  instrument: TamInstrumentRowRecord,
+  questions: readonly TamQuestionRowRecord[]
+): StudentTamInstrumentDto {
+  return {
+    id: instrument.id,
+    version: instrument.version,
+    title: instrument.title,
+    description: instrument.description,
+    scaleMin: instrument.scaleMin,
+    scaleMax: instrument.scaleMax,
+    scaleLabels: instrument.scaleLabels,
+    questions: questions.map(toTamQuestionDto)
+  }
+}
+
+export function toAdminTamInstrumentDto(
+  instrument: TamInstrumentRowRecord,
+  questions: readonly TamQuestionRowRecord[]
+): AdminTamInstrumentDto {
+  return {
+    ...toStudentTamInstrumentDto(instrument, questions),
+    isActive: instrument.isActive,
+    isFrozen: instrument.isFrozen,
+    frozenAt: instrument.frozenAt ? instrument.frozenAt.toISOString() : null,
+    deletedAt: instrument.deletedAt ? instrument.deletedAt.toISOString() : null,
+    createdAt: instrument.createdAt.toISOString(),
+    updatedAt: instrument.updatedAt.toISOString()
+  }
+}
+
 async function defaultResolveEffectiveTamInstrumentId(context: {
-  labSessionId: string | null
+  labSessionId?: string | null
   condition: ExperimentGroup
-  requestId: string | null
+  requestId?: string | null
 }): Promise<string | null> {
   try {
     const resolved = await configsBindingsService.resolveEffectivePolicy(
       {
-        labSessionId: context.labSessionId,
+        labSessionId: context.labSessionId ?? null,
         condition: context.condition
       },
-      context.requestId
+      context.requestId ?? null
     )
     return resolved.tamInstrumentId
   } catch (error) {
@@ -81,6 +129,7 @@ export function getDefaultTamServiceDeps(): TamServiceDeps {
     resolveEffectiveTamInstrumentId: defaultResolveEffectiveTamInstrumentId,
     recordActivityEvent: (params, executor) =>
       activityEventsService.recordSystemActivityEvent(params, executor),
+    recordAuditLog: insertAuditLog,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
@@ -98,12 +147,13 @@ export async function invalidateTamInstrumentCache(
 export async function requireTamInstrument(
   deps: TamServiceDeps,
   instrumentId: string,
-  requestId: string | null
+  requestId?: string | null,
+  executor?: DbExecutor
 ): Promise<TamInstrumentRowRecord> {
   const row = await deps.repository.findInstrumentById(
     instrumentId,
     false,
-    undefined,
+    executor,
     requestId ?? undefined
   )
   if (!row) {
@@ -115,7 +165,7 @@ export async function requireTamInstrument(
 export async function loadQuestionsMapByInstrumentIds(
   deps: TamServiceDeps,
   instrumentIds: readonly string[],
-  requestId: string | null,
+  requestId?: string | null,
   executor?: DbExecutor
 ): Promise<Map<string, TamQuestionRowRecord[]>> {
   const map = new Map<string, TamQuestionRowRecord[]>()
@@ -144,26 +194,28 @@ export async function resolveStudentEffectiveTamContext(
   deps: TamServiceDeps,
   params: {
     userId: string
-    labSessionId: string | null
-    requestId: string | null
+    labSessionId?: string | null
+    requestId?: string | null
   }
 ): Promise<{
   experimentGroup: ExperimentGroup
   instrument: StudentTamInstrumentDto
 }> {
+  const requestId = params.requestId ?? null
+  const labSessionId = params.labSessionId ?? null
   const experimentGroup = await deps.responsesRepository.findUserExperimentGroup(
     params.userId,
     undefined,
-    params.requestId ?? undefined
+    requestId ?? undefined
   )
   if (!experimentGroup) {
     throw new ForbiddenError('Kelompok eksperimen peserta belum ditetapkan')
   }
 
   const boundId = await deps.resolveEffectiveTamInstrumentId({
-    labSessionId: params.labSessionId,
+    labSessionId,
     condition: experimentGroup,
-    requestId: params.requestId
+    requestId
   })
 
   const instrument = await readThroughVersionedCache<StudentTamInstrumentDto>({
@@ -176,27 +228,20 @@ export async function resolveStudentEffectiveTamContext(
             boundId,
             false,
             undefined,
-            params.requestId ?? undefined
+            requestId ?? undefined
           )
         : null
 
       const resolved =
         boundInstrument && boundInstrument.isActive
           ? boundInstrument
-          : await deps.repository.findActiveDefaultInstrument(
-              undefined,
-              params.requestId ?? undefined
-            )
+          : await deps.repository.findActiveDefaultInstrument(undefined, requestId ?? undefined)
 
       if (!resolved || !resolved.isActive) {
         return null
       }
 
-      const questionsMap = await loadQuestionsMapByInstrumentIds(
-        deps,
-        [resolved.id],
-        params.requestId
-      )
+      const questionsMap = await loadQuestionsMapByInstrumentIds(deps, [resolved.id], requestId)
       return toStudentTamInstrumentDto(resolved, questionsMap.get(resolved.id) ?? [])
     }
   })
@@ -214,7 +259,7 @@ export async function resolveStudentEffectiveTamContext(
 export async function recordTamAudit(
   deps: TamServiceDeps,
   tx: DbTransaction,
-  actor: TamActorContext,
+  actor: RequestActorContext,
   details: {
     action: string
     entityId: string
@@ -223,20 +268,16 @@ export async function recordTamAudit(
     reason?: string | null
   }
 ): Promise<void> {
-  await deps.questionsRepository.insertTamAuditLog(
+  await deps.recordAuditLog(
+    actor,
     {
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
       action: details.action,
+      entityType: 'tam_instruments',
       entityId: details.entityId,
       beforeState: details.beforeState,
       afterState: details.afterState,
-      reason: details.reason ?? null,
-      requestId: actor.requestId,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent
+      reason: details.reason ?? null
     },
-    tx,
-    actor.requestId ?? undefined
+    tx
   )
 }

@@ -3,15 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ForbiddenError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { createLlmConfigsPoolService } from '@/server/modules/llm-configs/llm-configs.pool.service'
+import type { LlmConfigRowRecord } from '@/server/modules/llm-configs/llm-configs.types'
 import { createLlmConfigsService } from '@/server/modules/llm-configs/llm-configs.service'
-import type {
-  LlmActorContext,
-  LlmConfigRowRecord
-} from '@/server/modules/llm-configs/llm-configs.types'
 import { createLlmConfigSchema } from '@/shared/llm'
 
-function makeActor(role: LlmActorContext['actorRole'] = 'admin'): LlmActorContext {
+function makeActor(role: RequestActorContext['actorRole'] = 'admin'): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -122,8 +120,7 @@ describe('tightened client LLM config validation and service', () => {
         store.set(id, updated)
         return updated
       }),
-      softDeleteLlmConfig: vi.fn(),
-      insertLlmAuditLog: vi.fn()
+      softDeleteLlmConfig: vi.fn()
     }
 
     const logsRepository = {
@@ -138,6 +135,7 @@ describe('tightened client LLM config validation and service', () => {
     const deps = {
       repository: repository as never,
       logsRepository: logsRepository as never,
+      recordAuditLog: vi.fn(async () => undefined),
       runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
       now: () => now,
       clampLimit: (l?: number) => l ?? 20,

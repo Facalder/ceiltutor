@@ -1,6 +1,6 @@
 import 'server-only'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import type { DbExecutor } from '@/server/db'
 import {
   buildCursorPage,
@@ -14,14 +14,9 @@ import type {
   CreateActivityEventInput,
   ListActivityEventsQuery
 } from '@/shared/activity-events'
-import type { ActivityEventType, UserRole } from '@/shared/constants'
-import { type ActivityEventDetailRow, activityEventsRepository } from './activity-events.repository'
-
-export interface ActivityEventActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-}
+import type { ActivityEventType } from '@/shared/constants'
+import { activityEventsRepository } from './activity-events.repository'
+import type { ActivityEventDetailRow, ActivityEventRowRecord } from './activity-events.types'
 
 export interface ActivityEventsServiceDeps {
   repository: typeof activityEventsRepository
@@ -39,12 +34,16 @@ function getDefaultDeps(): ActivityEventsServiceDeps {
 
 function toActivityEventItemDto(row: ActivityEventDetailRow): ActivityEventItemDto {
   return {
+    ...row,
+    occurredAt: row.occurredAt.toISOString()
+  }
+}
+
+function toActivityEventCreatedDto(row: ActivityEventRowRecord): ActivityEventCreatedDto {
+  return {
     id: row.id,
-    userId: row.userId,
-    sessionId: row.sessionId,
     eventType: row.eventType,
-    metadata: row.metadata,
-    requestId: row.requestId,
+    sessionId: row.sessionId,
     occurredAt: row.occurredAt.toISOString()
   }
 }
@@ -57,7 +56,7 @@ export function createActivityEventsService(customDeps?: Partial<ActivityEventsS
 
   return {
     async recordClientActivityEvent(
-      actor: ActivityEventActorContext,
+      actor: RequestActorContext,
       input: CreateActivityEventInput
     ): Promise<ActivityEventCreatedDto> {
       assertRolePermission(actor.actorRole, 'session:read_own')
@@ -80,19 +79,14 @@ export function createActivityEventsService(customDeps?: Partial<ActivityEventsS
           sessionId: input.sessionId,
           eventType: input.eventType,
           metadata: input.metadata,
-          requestId: actor.requestId,
+          requestId: actor.requestId ?? null,
           occurredAt: deps.now()
         },
         undefined,
         actor.requestId ?? undefined
       )
 
-      return {
-        id: inserted.id,
-        eventType: inserted.eventType,
-        sessionId: inserted.sessionId,
-        occurredAt: inserted.occurredAt.toISOString()
-      }
+      return toActivityEventCreatedDto(inserted)
     },
 
     async recordSystemActivityEvent(
@@ -119,16 +113,11 @@ export function createActivityEventsService(customDeps?: Partial<ActivityEventsS
         params.requestId ?? undefined
       )
 
-      return {
-        id: inserted.id,
-        eventType: inserted.eventType,
-        sessionId: inserted.sessionId,
-        occurredAt: inserted.occurredAt.toISOString()
-      }
+      return toActivityEventCreatedDto(inserted)
     },
 
     async listActivityEvents(
-      actor: ActivityEventActorContext,
+      actor: RequestActorContext,
       query: ListActivityEventsQuery
     ): Promise<CursorPageResult<ActivityEventItemDto>> {
       assertRolePermission(actor.actorRole, 'audit:read')

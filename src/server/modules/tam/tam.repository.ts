@@ -3,8 +3,11 @@ import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-or
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { tamInstruments } from '@/server/db/schema'
+import { softDeleteRecord } from '@/server/db/soft-delete'
+import type { UserRole } from '@/shared/constants'
 import type {
   InsertTamInstrumentRowInput,
+  ListTamInstrumentsFilter,
   TamInstrumentRowRecord,
   UpdateTamInstrumentRowInput
 } from './tam.types'
@@ -23,15 +26,6 @@ const INSTRUMENT_FIELDS = {
   deletedAt: tamInstruments.deletedAt,
   createdAt: tamInstruments.createdAt,
   updatedAt: tamInstruments.updatedAt
-}
-
-export interface ListTamInstrumentsFilter {
-  page: number
-  limit: number
-  search?: string
-  isActive?: boolean
-  isFrozen?: boolean
-  includeDeleted?: boolean
 }
 
 function buildWhereClause(filter: ListTamInstrumentsFilter): SQL | undefined {
@@ -206,5 +200,30 @@ export const tamRepository = {
       { requestId }
     )
     return rows[0] ?? null
+  },
+
+  async softDeleteInstrument(
+    params: {
+      recordId: string
+      actorId: string
+      actorRole: UserRole
+      questionIds: readonly string[]
+      reason?: string
+      requestId?: string
+    },
+    executor: DbExecutor = getDb()
+  ): Promise<{ archiveId: string; deletedAt: Date }> {
+    return await softDeleteRecord(executor, {
+      entityType: 'tam_instruments',
+      recordId: params.recordId,
+      actorId: params.actorId,
+      actorRole: params.actorRole,
+      reason: params.reason,
+      requestId: params.requestId,
+      cascadeItems: params.questionIds.map((id) => ({
+        entityType: 'tam_questions' as const,
+        recordId: id
+      }))
+    })
   }
 }

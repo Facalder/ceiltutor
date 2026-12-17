@@ -2,12 +2,12 @@ import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, problems } from '@/server/db/schema'
+import { problems } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
-import type { ProgrammingLanguage, UserRole } from '@/shared/constants'
+import type { UserRole } from '@/shared/constants'
 import type {
   InsertProblemRowInput,
-  ProblemAuditLogInput,
+  ListProblemsFilter,
   ProblemRowRecord,
   UpdateProblemRowInput
 } from './problems.types'
@@ -32,17 +32,6 @@ const PROBLEM_SELECT_FIELDS = {
   deletedAt: problems.deletedAt,
   createdAt: problems.createdAt,
   updatedAt: problems.updatedAt
-}
-
-export interface ListProblemsFilter {
-  page: number
-  limit: number
-  search?: string
-  language?: ProgrammingLanguage
-  meetingNumber?: number
-  isActive?: boolean
-  isFrozen?: boolean
-  includeDeleted?: boolean
 }
 
 function buildProblemsWhereClause(filter: ListProblemsFilter): SQL | undefined {
@@ -220,30 +209,5 @@ export const problemsRepository = {
       reason: params.reason,
       requestId: params.requestId
     })
-  },
-
-  async insertProblemAuditLog(
-    input: ProblemAuditLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'problems.insertAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: input.actorId,
-          actorRole: input.actorRole,
-          action: input.action,
-          entityType: 'problems',
-          entityId: input.entityId,
-          beforeState: input.beforeState,
-          afterState: input.afterState,
-          reason: input.reason,
-          requestId: input.requestId,
-          ipAddress: input.ipAddress,
-          userAgent: input.userAgent
-        }),
-      { requestId }
-    )
   }
 }

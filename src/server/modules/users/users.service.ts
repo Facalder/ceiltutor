@@ -1,6 +1,6 @@
 import 'server-only'
 import { ForbiddenError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
   AdminUserDto,
@@ -15,14 +15,14 @@ import type {
 import {
   assertUniqueEmailAndNim,
   attachOpsStatus,
-  enrichSingleUserDto,
+  enrichAdminUserDto,
   getDefaultUsersServiceDeps,
   recordUserAudit,
   requireActiveUser,
+  toAdminUserDto,
+  toModeratorStudentOpsDto,
   type UsersServiceDeps
 } from './users.helpers'
-import { toAdminUserDto, toModeratorStudentOpsDto } from './users.mapper'
-import type { UserActorContext } from './users.types'
 
 export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
   const deps: UsersServiceDeps = {
@@ -32,7 +32,7 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
 
   return {
     async listModeratorStudents(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       query: ListModeratorStudentsQuery
     ): Promise<OffsetPageResult<ModeratorStudentOpsDto>> {
       assertRolePermission(actor.actorRole, 'credential:reset_pin')
@@ -47,7 +47,7 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
     },
 
     async listUsers(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       query: ListUsersQuery
     ): Promise<OffsetPageResult<AdminUserDto>> {
       assertRolePermission(actor.actorRole, 'user:manage')
@@ -69,13 +69,13 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
       return buildOffsetPage(enriched.map(toAdminUserDto), query.page, limit, total)
     },
 
-    async getUserById(actor: UserActorContext, userId: string): Promise<AdminUserDto> {
+    async getUserById(actor: RequestActorContext, userId: string): Promise<AdminUserDto> {
       assertRolePermission(actor.actorRole, 'user:manage')
       const found = await requireActiveUser(deps, userId, actor.requestId, true)
-      return await enrichSingleUserDto(deps, found, deps.now(), actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, found, deps.now(), actor.requestId)
     },
 
-    async createUser(actor: UserActorContext, input: CreateUserInput): Promise<AdminUserDto> {
+    async createUser(actor: RequestActorContext, input: CreateUserInput): Promise<AdminUserDto> {
       assertRolePermission(actor.actorRole, 'user:manage')
       if (input.role !== 'student') {
         assertRolePermission(actor.actorRole, 'user:assign_role')
@@ -157,11 +157,11 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
         return inserted
       })
 
-      return await enrichSingleUserDto(deps, created, now, actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, created, now, actor.requestId)
     },
 
     async updateUser(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       userId: string,
       input: UpdateUserInput
     ): Promise<AdminUserDto> {
@@ -218,11 +218,11 @@ export function createUsersService(customDeps?: Partial<UsersServiceDeps>) {
         return nextRow
       })
 
-      return await enrichSingleUserDto(deps, updated, deps.now(), actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, updated, deps.now(), actor.requestId)
     },
 
     async resetStudentPin(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       userId: string,
       input: ResetStudentPinInput
     ): Promise<ResetStudentPinResultDto> {

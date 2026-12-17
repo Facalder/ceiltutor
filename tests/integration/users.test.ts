@@ -6,13 +6,11 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import type { usersAdminOpsService } from '@/server/modules/users/users.admin-ops.service'
-import type { usersArchiveService } from '@/server/modules/users/users.archive.service'
-import type { usersBulkService } from '@/server/modules/users/users.bulk.service'
 import { createUsersController } from '@/server/modules/users/users.controller'
+import type { usersLifecycleService } from '@/server/modules/users/users.lifecycle.service'
 import type { usersService } from '@/server/modules/users/users.service'
 import type { UserRole } from '@/shared/constants'
 
@@ -141,10 +139,20 @@ function buildUsersTestApp() {
     })
   }
 
-  const fakeBulkService: typeof usersBulkService = {
+  const fakeLifecycleService: typeof usersLifecycleService = {
     bulkImportStudents: async (_actor, input) => ({
       createdCount: input.students.length,
       userIds: input.students.map((_, idx) => `22222222-2222-4222-8222-22222222220${idx}`)
+    }),
+    softDeleteUser: async (_actor, userId) => ({
+      userId,
+      archiveId: '33333333-3333-4333-8333-333333333333',
+      timestamp: '2026-12-04T13:00:00.000Z'
+    }),
+    restoreUser: async (_actor, userId) => ({
+      userId,
+      archiveId: '33333333-3333-4333-8333-333333333333',
+      timestamp: '2026-12-04T13:01:00.000Z'
     })
   }
   const fakeAdminOpsService: typeof usersAdminOpsService = {
@@ -160,18 +168,6 @@ function buildUsersTestApp() {
     }),
     unbanUser: async () => ({ ...sampleAdminUser, banned: false, banReason: null })
   }
-  const fakeArchiveService: typeof usersArchiveService = {
-    softDeleteUser: async (_actor, userId) => ({
-      userId,
-      archiveId: '33333333-3333-4333-8333-333333333333',
-      timestamp: '2026-12-04T13:00:00.000Z'
-    }),
-    restoreUser: async (_actor, userId) => ({
-      userId,
-      archiveId: '33333333-3333-4333-8333-333333333333',
-      timestamp: '2026-12-04T13:01:00.000Z'
-    })
-  }
   const fakeAuthGuard: MiddlewareHandler<AppEnv> = async (c, next) => {
     const role = c.req.header('x-test-role') as UserRole | undefined
     if (!role) throw new UnauthorizedError()
@@ -185,11 +181,9 @@ function buildUsersTestApp() {
     enableRateLimit: false,
     usersRouteController: createUsersController({
       service: fakeCoreService,
-      bulkService: fakeBulkService,
       adminOpsService: fakeAdminOpsService,
-      archiveService: fakeArchiveService,
-      requireAuthMiddleware: fakeAuthGuard,
-      requirePermissionMiddleware: requirePermission
+      lifecycleService: fakeLifecycleService,
+      requireAuthMiddleware: fakeAuthGuard
     })
   })
 }

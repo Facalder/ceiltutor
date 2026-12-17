@@ -2,23 +2,28 @@ import 'server-only'
 import { randomInt } from 'node:crypto'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
 import { hashSecretValue } from '@/server/auth/crypto'
-import { type DbTransaction, getDb } from '@/server/db'
+import type { RequestActorContext } from '@/server/auth/permissions'
+import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
+import { type AuditLogEntry, insertAuditLog } from '@/server/db/audit'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
-import { labSessionsOpsRepository } from './lab-sessions.ops.repository'
+import type { UserRole } from '@/shared/constants'
+import type {
+  AdminLabSessionDto,
+  LabSessionDto,
+  LabSessionOtpStatusDto,
+  ModeratorLabSessionDto
+} from '@/shared/lab-sessions'
 import { labSessionsRepository } from './lab-sessions.repository'
-import type { LabSessionActorContext, LabSessionRowRecord } from './lab-sessions.types'
-
-export interface LabOtpOperationalConfig {
-  length: number
-  defaultTtlSeconds: number
-  minTtlSeconds: number
-  maxTtlSeconds: number
-}
+import type { LabOtpOperationalConfig, LabSessionRowRecord } from './lab-sessions.types'
 
 export interface LabSessionsServiceDeps {
   repository: typeof labSessionsRepository
-  opsRepository: typeof labSessionsOpsRepository
+  recordAuditLog: (
+    actor: RequestActorContext,
+    entry: AuditLogEntry,
+    executor?: DbExecutor
+  ) => Promise<void>
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
@@ -38,7 +43,7 @@ export function generateNumericOtpCode(length: number): string {
 export function getDefaultLabSessionsServiceDeps(): LabSessionsServiceDeps {
   return {
     repository: labSessionsRepository,
-    opsRepository: labSessionsOpsRepository,
+    recordAuditLog: insertAuditLog,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
@@ -56,10 +61,67 @@ export function getDefaultLabSessionsServiceDeps(): LabSessionsServiceDeps {
   }
 }
 
+export function toLabSessionOtpStatusDto(
+  row: LabSessionRowRecord,
+  now: Date
+): LabSessionOtpStatusDto {
+  const hasOtpConfigured = row.accessGateCodeHash !== null
+  const isOtpActive = hasOtpConfigured && row.otpExpiresAt !== null && row.otpExpiresAt > now
+
+  return {
+    hasOtpConfigured,
+    isOtpActive,
+    otpLifetimeSeconds: row.otpLifetimeSeconds,
+    otpGeneratedAt: row.otpGeneratedAt ? row.otpGeneratedAt.toISOString() : null,
+    otpExpiresAt: row.otpExpiresAt ? row.otpExpiresAt.toISOString() : null
+  }
+}
+
+export function toModeratorLabSessionDto(
+  row: LabSessionRowRecord,
+  now: Date
+): ModeratorLabSessionDto {
+  return {
+    id: row.id,
+    code: row.code,
+    title: row.title,
+    meetingNumber: row.meetingNumber,
+    isGateOpen: row.isGateOpen,
+    isActive: row.isActive,
+    startsAt: row.startsAt ? row.startsAt.toISOString() : null,
+    endsAt: row.endsAt ? row.endsAt.toISOString() : null,
+    otpStatus: toLabSessionOtpStatusDto(row, now),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  }
+}
+
+export function toAdminLabSessionDto(row: LabSessionRowRecord, now: Date): AdminLabSessionDto {
+  return {
+    ...toModeratorLabSessionDto(row, now),
+    targetCondition: row.targetCondition,
+    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null
+  }
+}
+
+export function toLabSessionDtoForRole(
+  row: LabSessionRowRecord,
+  role: UserRole,
+  now: Date
+): LabSessionDto {
+  switch (role) {
+    case 'admin':
+      return toAdminLabSessionDto(row, now)
+    case 'moderator':
+    case 'student':
+      return toModeratorLabSessionDto(row, now)
+  }
+}
+
 export async function requireActiveLabSession(
   deps: LabSessionsServiceDeps,
   labSessionId: string,
-  requestId: string | null
+  requestId?: string | null
 ): Promise<LabSessionRowRecord> {
   const row = await deps.repository.findLabSessionById(
     labSessionId,
@@ -82,7 +144,7 @@ export function assertValidLabSessionWindow(startsAt: Date | null, endsAt: Date 
 export async function recordLabSessionAudit(
   deps: LabSessionsServiceDeps,
   tx: DbTransaction,
-  actor: LabSessionActorContext,
+  actor: RequestActorContext,
   details: {
     action: string
     entityId: string
@@ -91,20 +153,16 @@ export async function recordLabSessionAudit(
     reason?: string | null
   }
 ): Promise<void> {
-  await deps.opsRepository.insertLabSessionAuditLog(
+  await deps.recordAuditLog(
+    actor,
     {
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
       action: details.action,
+      entityType: 'lab_sessions',
       entityId: details.entityId,
       beforeState: details.beforeState,
       afterState: details.afterState,
-      reason: details.reason ?? null,
-      requestId: actor.requestId,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent
+      reason: details.reason ?? null
     },
-    tx,
-    actor.requestId ?? undefined
+    tx
   )
 }

@@ -2,16 +2,7 @@ import 'server-only'
 import { getCacheStore } from '@/server/cache'
 import { getEnv } from '@/server/env'
 import { healthRepository } from './health.repository'
-
-export interface HealthReadinessResult {
-  ready: boolean
-  status: 'ready' | 'degraded'
-  checks: {
-    database: 'ok' | 'error'
-    cache: 'ok' | 'error'
-  }
-  timestamp: string
-}
+import type { HealthReadinessResult } from './health.types'
 
 export interface HealthServiceDeps {
   pingDatabase: (requestId?: string) => Promise<void>
@@ -72,27 +63,22 @@ export function createCoalescedCacheProbe(
   }
 }
 
-function getDefaultHealthDeps(): HealthServiceDeps {
-  const now = () => new Date()
-  const probeCache = createCoalescedCacheProbe(
-    async () => {
-      await getCacheStore().get('health:ready:probe')
-    },
-    () => getEnv().HEALTH_CACHE_PROBE_TTL_MS,
-    now
-  )
-
-  return {
-    pingDatabase: (requestId) => healthRepository.pingDatabase(undefined, requestId),
-    probeCache,
-    now
-  }
-}
-
 export function createHealthService(customDeps?: Partial<HealthServiceDeps>) {
+  const now = customDeps?.now ?? (() => new Date())
   const deps: HealthServiceDeps = {
-    ...getDefaultHealthDeps(),
-    ...customDeps
+    pingDatabase:
+      customDeps?.pingDatabase ??
+      ((requestId) => healthRepository.pingDatabase(undefined, requestId)),
+    probeCache:
+      customDeps?.probeCache ??
+      createCoalescedCacheProbe(
+        async () => {
+          await getCacheStore().get('health:ready:probe')
+        },
+        () => getEnv().HEALTH_CACHE_PROBE_TTL_MS,
+        now
+      ),
+    now
   }
 
   return {

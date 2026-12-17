@@ -3,9 +3,9 @@ import { and, asc, desc, eq, isNull, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { chatTurns, labSessions, problems, tutorSessions } from '@/server/db/schema'
-import type { SessionStatus } from '@/shared/constants'
 import type {
   InsertTutorSessionRowInput,
+  ListOwnTutorSessionsFilter,
   TutorSessionLabGateRecord,
   TutorSessionListRow,
   TutorSessionProblemRecord,
@@ -47,14 +47,6 @@ const PROBLEM_SAFE_SELECT_FIELDS = {
   description: problems.description,
   starterCode: problems.starterCode,
   testCases: problems.testCases
-}
-
-export interface ListOwnTutorSessionsFilter {
-  userId: string
-  page: number
-  limit: number
-  status?: SessionStatus
-  meetingNumber?: number
 }
 
 function buildOwnSessionsWhereClause(filter: ListOwnTutorSessionsFilter): SQL {

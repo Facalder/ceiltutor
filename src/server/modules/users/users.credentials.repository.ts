@@ -2,14 +2,13 @@ import 'server-only'
 import { and, eq, isNull } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, participantCredentials, session } from '@/server/db/schema'
+import { participantCredentials, session } from '@/server/db/schema'
 import {
   type RestoreSoftDeleteParams,
   restoreSoftDeletedRecord,
   type SoftDeleteParams,
   softDeleteRecord
 } from '@/server/db/soft-delete'
-import type { UserAuditLogInput } from './users.types'
 
 export const usersCredentialsRepository = {
   async revokeActiveCredentialsForUser(
@@ -141,31 +140,6 @@ export const usersCredentialsRepository = {
       { requestId }
     )
     return rows.length
-  },
-
-  async insertAuditLog(
-    entry: UserAuditLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'users.insertAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: entry.actorId,
-          actorRole: entry.actorRole,
-          action: entry.action,
-          entityType: 'user',
-          entityId: entry.entityId,
-          beforeState: entry.beforeState,
-          afterState: entry.afterState,
-          reason: entry.reason,
-          requestId: entry.requestId,
-          ipAddress: entry.ipAddress,
-          userAgent: entry.userAgent
-        }),
-      { requestId }
-    )
   },
 
   async softDeleteUser(

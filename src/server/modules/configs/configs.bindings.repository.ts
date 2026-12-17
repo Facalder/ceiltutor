@@ -13,10 +13,12 @@ import {
   tutorSessions
 } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
-import type { ConfigScopeType, ExperimentGroup, UserRole } from '@/shared/constants'
+import type { UserRole } from '@/shared/constants'
 import type {
+  BindingReferenceKind,
   ConfigBindingRowRecord,
   InsertConfigBindingRowInput,
+  ListConfigBindingsFilter,
   UpdateConfigBindingRowInput
 } from './configs.types'
 
@@ -39,14 +41,6 @@ const BINDING_SELECT_FIELDS = {
   updatedAt: configBindings.updatedAt
 }
 
-export type BindingReferenceKind =
-  | 'prompt'
-  | 'llm'
-  | 'tam'
-  | 'consent'
-  | 'labSession'
-  | 'tutorSession'
-
 const REFERENCE_TABLE_MAP = {
   prompt: promptConfigs,
   llm: llmConfigs,
@@ -55,15 +49,6 @@ const REFERENCE_TABLE_MAP = {
   labSession: labSessions,
   tutorSession: tutorSessions
 } as const
-
-export interface ListConfigBindingsFilter {
-  page: number
-  limit: number
-  scopeType?: ConfigScopeType
-  targetCondition?: ExperimentGroup
-  isActive?: boolean
-  includeDeleted?: boolean
-}
 
 function buildBindingsWhereClause(filter: ListConfigBindingsFilter): SQL | undefined {
   const conditions: SQL[] = []
@@ -149,21 +134,7 @@ export const configsBindingsRepository = {
       'configs.listActiveCandidateBindings',
       () =>
         executor
-          .select({
-            id: configBindings.id,
-            scopeType: configBindings.scopeType,
-            scopeTargetId: configBindings.scopeTargetId,
-            targetCondition: configBindings.targetCondition,
-            policyConfigId: configBindings.policyConfigId,
-            promptConfigId: configBindings.promptConfigId,
-            llmConfigId: configBindings.llmConfigId,
-            tamInstrumentId: configBindings.tamInstrumentId,
-            consentProtocolId: configBindings.consentProtocolId,
-            extraOverrides: configBindings.extraOverrides,
-            priority: configBindings.priority,
-            isActive: configBindings.isActive,
-            deletedAt: configBindings.deletedAt
-          })
+          .select(BINDING_SELECT_FIELDS)
           .from(configBindings)
           .where(and(eq(configBindings.isActive, true), isNull(configBindings.deletedAt)))
           .orderBy(desc(configBindings.priority), desc(configBindings.updatedAt))

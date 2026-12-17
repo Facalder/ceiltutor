@@ -11,7 +11,6 @@ import {
   type BetterAuthResolvedSession
 } from '@/server/auth/adapter'
 import { hashSecretValue, verifySecretValue } from '@/server/auth/crypto'
-import { type DbTransaction, getDb } from '@/server/db'
 import { getEnv } from '@/server/env'
 import type {
   AuthSessionResponseDto,
@@ -37,7 +36,6 @@ export interface AuthServiceDeps {
   adapter: AuthAdapter
   hashSecret: (plain: string) => Promise<string>
   verifySecret: (plain: string, hash: string) => Promise<boolean>
-  runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   getAuthConfig: () => {
     pinMaxFailedAttempts: number
@@ -53,7 +51,6 @@ function getDefaultAuthServiceDeps(): AuthServiceDeps {
     adapter: authAdapter,
     hashSecret: hashSecretValue,
     verifySecret: verifySecretValue,
-    runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     getAuthConfig: () => {
       const env = getEnv()
@@ -155,18 +152,16 @@ export function createAuthService(customDeps?: Partial<AuthServiceDeps>) {
 
       const pinHash = await deps.hashSecret(input.pin)
       try {
-        await deps.runInTransaction(async (tx) => {
-          await deps.repository.createParticipantCredential(
-            {
-              userId: foundUser.id,
-              nim: foundUser.nim ?? input.nim,
-              pinHash,
-              now
-            },
-            tx,
-            meta.requestId ?? undefined
-          )
-        })
+        await deps.repository.createParticipantCredential(
+          {
+            userId: foundUser.id,
+            nim: foundUser.nim ?? input.nim,
+            pinHash,
+            now
+          },
+          undefined,
+          meta.requestId ?? undefined
+        )
       } catch (error) {
         if (isUniqueConstraintError(error)) {
           throw new ConflictError(

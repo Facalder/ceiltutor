@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import {
   defaultVersionedCacheOps,
   invalidateCacheForRestoredEntity,
@@ -27,7 +27,7 @@ import type {
   TrashRestoreResultDto
 } from '@/shared/trash'
 import { trashRepository } from './trash.repository'
-import type { TrashActorContext, TrashArchiveRow } from './trash.types'
+import type { TrashArchiveRow } from './trash.types'
 
 function toTrashItemDto(row: TrashArchiveRow): TrashArchiveItemDto {
   return {
@@ -82,7 +82,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
 
   return {
     async listTrashArchives(
-      actor: TrashActorContext,
+      actor: RequestActorContext,
       query: ListTrashArchivesQuery
     ): Promise<CursorPageResult<TrashArchiveItemDto>> {
       assertRolePermission(actor.actorRole, 'trash:manage')
@@ -110,7 +110,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
     },
 
     async getTrashArchiveDetail(
-      actor: TrashActorContext,
+      actor: RequestActorContext,
       archiveId: string
     ): Promise<TrashArchiveDetailDto> {
       assertRolePermission(actor.actorRole, 'trash:manage')
@@ -126,7 +126,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
     },
 
     async restoreTrashArchive(
-      actor: TrashActorContext,
+      actor: RequestActorContext,
       archiveId: string,
       input: RestoreTrashArchiveInput
     ): Promise<TrashRestoreResultDto> {
@@ -184,7 +184,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
     },
 
     async purgeTrashArchive(
-      actor: TrashActorContext,
+      actor: RequestActorContext,
       archiveId: string,
       input: PurgeTrashArchiveInput
     ): Promise<TrashPurgeResultDto> {
@@ -207,10 +207,8 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
             archiveId: archive.id,
             entityType: archive.entityType,
             recordId: archive.recordId,
-            actorId: actor.actorId,
-            actorRole: actor.actorRole,
-            reason: input.reason,
-            requestId: actor.requestId ?? undefined
+            actor,
+            reason: input.reason
           },
           tx
         )
@@ -227,7 +225,7 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
     },
 
     async purgeExpiredTrashArchives(
-      actor: TrashActorContext,
+      actor: RequestActorContext,
       input: PurgeExpiredTrashInput
     ): Promise<TrashPurgeExpiredResultDto> {
       assertRolePermission(actor.actorRole, 'trash:restore')
@@ -238,10 +236,8 @@ export function createTrashService(customDeps?: Partial<TrashServiceDeps>) {
             {
               now,
               limit: deps.getMaxBatchLimit(),
-              actorId: actor.actorId,
-              actorRole: actor.actorRole,
-              reason: input.reason,
-              requestId: actor.requestId ?? undefined
+              actor,
+              reason: input.reason
             },
             tx
           )

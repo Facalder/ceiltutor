@@ -1,13 +1,6 @@
 import 'server-only'
+import type { sessionAccessLogs } from '@/server/db/schema'
 import type { SessionAccessEventType, UserRole } from '@/shared/constants'
-
-export interface SessionMonitorActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
 
 export interface MonitorActiveSessionRow {
   sessionId: string
@@ -26,20 +19,44 @@ export interface MonitorActiveSessionRow {
   isRevoked: boolean
 }
 
-export interface SessionAccessLogRow {
-  id: string
-  userId: string | null
+export interface ListMonitorSessionsFilter {
+  page: number
+  limit: number
+  labSessionId?: string
+  search?: string
+  includeExpired?: boolean
+  studentsOnly: boolean
+  now: Date
+}
+
+export type SessionAccessLogRow = Pick<
+  typeof sessionAccessLogs.$inferSelect,
+  | 'id'
+  | 'userId'
+  | 'nim'
+  | 'sessionId'
+  | 'labSessionId'
+  | 'eventType'
+  | 'success'
+  | 'failureReason'
+  | 'ipAddress'
+  | 'deviceFingerprint'
+  | 'requestPath'
+  | 'reviewedBy'
+  | 'reviewedAt'
+  | 'occurredAt'
+> & {
   userRole?: UserRole | null
-  nim: string | null
-  sessionId: string | null
-  labSessionId: string | null
-  eventType: SessionAccessEventType
-  success: boolean
-  failureReason: string | null
-  ipAddress: string | null
-  deviceFingerprint: string | null
-  requestPath: string | null
-  reviewedBy: string | null
-  reviewedAt: Date | null
-  occurredAt: Date
+}
+
+export interface ListAccessLogsCursorFilter {
+  limit: number
+  cursorOccurredAt?: Date
+  cursorId?: string
+  labSessionId?: string
+  eventType?: SessionAccessEventType
+  success?: boolean
+  reviewed?: boolean
+  nim?: string
+  studentsOnly?: boolean
 }

@@ -5,7 +5,6 @@ vi.mock('server-only', () => ({}))
 import { ConflictError, ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import type { AuthAdapter } from '@/server/auth/adapter'
 import { hashSecretValue, verifySecretValue } from '@/server/auth/crypto'
-import type { DbTransaction } from '@/server/db'
 import { createAuthService } from '@/server/modules/auth/auth.service'
 import type {
   AuthCredentialRecord,
@@ -103,9 +102,6 @@ function createStudentAuthHarness() {
         revokedCalls.push({ ids, reason })
       },
       touchSessionLastSeen: async () => {},
-      insertSessionAccessLog: async (entry) => {
-        logs.push(entry)
-      },
       insertSessionAccessLogs: async (entries) => {
         logs.push(...entries)
       }
@@ -123,8 +119,6 @@ function createStudentAuthHarness() {
     } as AuthAdapter,
     hashSecret: async (plain) => `hash:${plain}`,
     verifySecret: async (plain, hash) => hash === `hash:${plain}`,
-    runInTransaction: async <T>(fn: (tx: DbTransaction) => Promise<T>) =>
-      await fn({} as DbTransaction),
     now: () => now,
     getAuthConfig: () => ({
       pinMaxFailedAttempts: 5,

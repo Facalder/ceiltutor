@@ -1,28 +1,39 @@
 import 'server-only'
+import type { user } from '@/server/db/schema'
 import type { ExperimentGroup, UserRole } from '@/shared/constants'
 
-export interface UserActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
+export type UserRowRecord = Pick<
+  typeof user.$inferSelect,
+  | 'id'
+  | 'name'
+  | 'email'
+  | 'role'
+  | 'nim'
+  | 'experimentGroup'
+  | 'isExcludedFromAnalysis'
+  | 'exclusionReason'
+  | 'banned'
+  | 'banReason'
+  | 'banExpires'
+  | 'deletedAt'
+  | 'createdAt'
+>
+
+export type InsertUserRowInput = Pick<
+  typeof user.$inferSelect,
+  'name' | 'email' | 'role' | 'nim' | 'experimentGroup'
+> & {
+  id?: string
 }
 
-export interface UserRowRecord {
-  id: string
-  name: string
-  email: string
-  role: UserRole
-  nim: string | null
-  experimentGroup: ExperimentGroup | null
-  isExcludedFromAnalysis: boolean
-  exclusionReason: string | null
-  banned: boolean
-  banReason: string | null
-  banExpires: Date | null
-  deletedAt: Date | null
-  createdAt: Date
+export interface ListUsersFilter {
+  page: number
+  limit: number
+  search?: string
+  role?: UserRole
+  experimentGroup?: ExperimentGroup
+  banned?: boolean
+  includeDeleted?: boolean
 }
 
 export interface UserStatusAggregate {
@@ -33,25 +44,3 @@ export interface UserStatusAggregate {
 }
 
 export interface UserWithOpsStatus extends UserRowRecord, UserStatusAggregate {}
-
-export interface InsertUserRowInput {
-  id?: string
-  name: string
-  email: string
-  role: UserRole
-  nim: string | null
-  experimentGroup: ExperimentGroup | null
-}
-
-export interface UserAuditLogInput {
-  actorId: string
-  actorRole: UserRole
-  action: string
-  entityId: string
-  beforeState: Record<string, unknown> | null
-  afterState: Record<string, unknown> | null
-  reason: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}

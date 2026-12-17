@@ -1,122 +1,75 @@
 import 'server-only'
-import type { PolicyRulesPayload } from '@/server/db/schema/policy-configs'
-import type { ConfigScopeType, ExperimentGroup, HintCeiling, UserRole } from '@/shared/constants'
+import type { configBindings, policyConfigs } from '@/server/db/schema'
+import type { ConfigScopeType, ExperimentGroup } from '@/shared/constants'
 
-export interface ConfigActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type PolicyConfigRowRecord = Omit<
+  typeof policyConfigs.$inferSelect,
+  'createdBy' | 'updatedBy' | 'deletedBy' | 'restoredAt' | 'restoredBy'
+>
 
-export interface PolicyConfigRowRecord {
-  id: string
-  version: string
-  name: string
-  enableHintCeiling: boolean
-  maxCeiling: HintCeiling
-  requireExpectedOutputForHc1: boolean
-  requireTracingForHc2: boolean
-  requireHypothesisForHc3: boolean
-  rulesConfig: PolicyRulesPayload
-  isActive: boolean
-  isFrozen: boolean
-  frozenAt: Date | null
-  deletedAt: Date | null
-  createdAt: Date
-  updatedAt: Date
-}
-
-export interface InsertPolicyConfigRowInput {
-  version: string
-  name: string
-  enableHintCeiling: boolean
-  maxCeiling: HintCeiling
-  requireExpectedOutputForHc1: boolean
-  requireTracingForHc2: boolean
-  requireHypothesisForHc3: boolean
-  rulesConfig: PolicyRulesPayload
-  isActive: boolean
+export type InsertPolicyConfigRowInput = Omit<
+  typeof policyConfigs.$inferInsert,
+  | 'id'
+  | 'isFrozen'
+  | 'frozenAt'
+  | 'deletedAt'
+  | 'deletedBy'
+  | 'restoredAt'
+  | 'restoredBy'
+  | 'createdAt'
+  | 'updatedAt'
+> & {
   createdBy: string
   updatedBy: string
 }
 
-export interface UpdatePolicyConfigRowInput {
-  version?: string
-  name?: string
-  enableHintCeiling?: boolean
-  maxCeiling?: HintCeiling
-  requireExpectedOutputForHc1?: boolean
-  requireTracingForHc2?: boolean
-  requireHypothesisForHc3?: boolean
-  rulesConfig?: PolicyRulesPayload
+export type UpdatePolicyConfigRowInput = Partial<
+  Omit<InsertPolicyConfigRowInput, 'createdBy' | 'updatedBy'>
+> & {
+  updatedBy: string
+}
+
+export interface ListPolicyConfigsFilter {
+  page: number
+  limit: number
+  search?: string
   isActive?: boolean
-  updatedBy: string
+  isFrozen?: boolean
+  includeDeleted?: boolean
 }
 
-export interface ConfigBindingRowRecord {
-  id: string
-  name: string
-  scopeType: ConfigScopeType
-  scopeTargetId: string | null
-  targetCondition: ExperimentGroup | null
-  policyConfigId: string | null
-  promptConfigId: string | null
-  llmConfigId: string | null
-  tamInstrumentId: string | null
-  consentProtocolId: string | null
-  extraOverrides: Record<string, unknown> | null
-  priority: number
-  isActive: boolean
-  deletedAt: Date | null
-  createdAt: Date
-  updatedAt: Date
-}
+export type ConfigBindingRowRecord = Omit<
+  typeof configBindings.$inferSelect,
+  'createdBy' | 'updatedBy' | 'deletedBy' | 'restoredAt' | 'restoredBy'
+>
 
-export interface InsertConfigBindingRowInput {
-  name: string
-  scopeType: ConfigScopeType
-  scopeTargetId: string | null
-  targetCondition: ExperimentGroup | null
-  policyConfigId: string | null
-  promptConfigId: string | null
-  llmConfigId: string | null
-  tamInstrumentId: string | null
-  consentProtocolId: string | null
-  extraOverrides: Record<string, unknown> | null
-  priority: number
-  isActive: boolean
+export type InsertConfigBindingRowInput = Omit<
+  typeof configBindings.$inferInsert,
+  'id' | 'deletedAt' | 'deletedBy' | 'restoredAt' | 'restoredBy' | 'createdAt' | 'updatedAt'
+> & {
   createdBy: string
   updatedBy: string
 }
 
-export interface UpdateConfigBindingRowInput {
-  name?: string
+export type UpdateConfigBindingRowInput = Partial<
+  Omit<InsertConfigBindingRowInput, 'createdBy' | 'updatedBy'>
+> & {
+  updatedBy: string
+}
+
+export type BindingReferenceKind =
+  | 'prompt'
+  | 'llm'
+  | 'tam'
+  | 'consent'
+  | 'labSession'
+  | 'tutorSession'
+
+export interface ListConfigBindingsFilter {
+  page: number
+  limit: number
   scopeType?: ConfigScopeType
-  scopeTargetId?: string | null
-  targetCondition?: ExperimentGroup | null
-  policyConfigId?: string | null
-  promptConfigId?: string | null
-  llmConfigId?: string | null
-  tamInstrumentId?: string | null
-  consentProtocolId?: string | null
-  extraOverrides?: Record<string, unknown> | null
-  priority?: number
+  targetCondition?: ExperimentGroup
   isActive?: boolean
-  updatedBy: string
-}
-
-export interface ConfigAuditLogInput {
-  actorId: string
-  actorRole: UserRole
-  action: string
-  entityType: 'policy_configs' | 'config_bindings'
-  entityId: string
-  beforeState: Record<string, unknown> | null
-  afterState: Record<string, unknown> | null
-  reason: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
+  includeDeleted?: boolean
 }

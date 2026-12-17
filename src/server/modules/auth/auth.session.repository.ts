@@ -74,20 +74,8 @@ export const authSessionRepository = {
     )
   },
 
-  async insertSessionAccessLog(
-    entry: SessionAccessLogInput,
-    executor: DbExecutor = getDb(),
-    requestId?: string
-  ): Promise<void> {
-    await measureDbQuery(
-      'auth.insertSessionAccessLog',
-      () => executor.insert(sessionAccessLogs).values(entry),
-      { requestId }
-    )
-  },
-
   async insertSessionAccessLogs(
-    entries: SessionAccessLogInput[],
+    entries: readonly SessionAccessLogInput[],
     executor: DbExecutor = getDb(),
     requestId?: string
   ): Promise<void> {
@@ -96,7 +84,7 @@ export const authSessionRepository = {
     }
     await measureDbQuery(
       'auth.insertSessionAccessLogs',
-      () => executor.insert(sessionAccessLogs).values(entries),
+      () => executor.insert(sessionAccessLogs).values([...entries]),
       { requestId }
     )
   }

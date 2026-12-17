@@ -1,129 +1,57 @@
 import 'server-only'
-import type { ExperimentGroup, LlmCallStatus, LlmStage, UserRole } from '@/shared/constants'
+import type { llmCallLogs, llmConfigs } from '@/server/db/schema'
+import type { LlmCallStatus, LlmStage } from '@/shared/constants'
 
-export interface LlmActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type LlmConfigRowRecord = Omit<
+  typeof llmConfigs.$inferSelect,
+  'createdBy' | 'updatedBy' | 'deletedBy' | 'restoredAt' | 'restoredBy'
+>
 
-export interface LlmConfigRowRecord {
-  id: string
-  name: string
-  version: string
-  provider: string
-  modelId: string
-  apiKeyEnvKey: string
-  temperature: number
-  topP: number
-  maxOutputTokens: number | null
-  timeoutMs: number
-  maxConcurrency: number
-  priority: number
-  extraParams: Record<string, unknown> | null
-  isActive: boolean
-  isFrozen: boolean
-  frozenAt: Date | null
-  cooldownUntil: Date | null
-  consecutiveFailures: number
-  lastUsedAt: Date | null
-  lastRateLimitedAt: Date | null
-  lastErrorCode: string | null
-  deletedAt: Date | null
-  createdAt: Date
-  updatedAt: Date
-}
-
-export interface InsertLlmConfigRowInput {
-  name: string
-  version: string
-  provider: string
-  modelId: string
-  apiKeyEnvKey: string
-  temperature: number
-  topP: number
-  maxOutputTokens: number | null
-  timeoutMs: number
-  maxConcurrency: number
-  priority: number
-  extraParams: Record<string, unknown> | null
-  isActive: boolean
+export type InsertLlmConfigRowInput = Omit<
+  typeof llmConfigs.$inferInsert,
+  | 'id'
+  | 'isFrozen'
+  | 'frozenAt'
+  | 'cooldownUntil'
+  | 'consecutiveFailures'
+  | 'lastUsedAt'
+  | 'lastRateLimitedAt'
+  | 'lastErrorCode'
+  | 'deletedAt'
+  | 'deletedBy'
+  | 'restoredAt'
+  | 'restoredBy'
+  | 'createdAt'
+  | 'updatedAt'
+> & {
   createdBy: string
   updatedBy: string
 }
 
-export interface UpdateLlmConfigRowInput {
-  name?: string
-  version?: string
-  provider?: string
-  modelId?: string
-  apiKeyEnvKey?: string
-  temperature?: number
-  topP?: number
-  maxOutputTokens?: number | null
-  timeoutMs?: number
-  maxConcurrency?: number
-  priority?: number
-  extraParams?: Record<string, unknown> | null
-  isActive?: boolean
+export type UpdateLlmConfigRowInput = Partial<
+  Omit<InsertLlmConfigRowInput, 'createdBy' | 'updatedBy'>
+> & {
   updatedBy: string
 }
 
-export interface LlmCallLogRowRecord {
-  id: string
-  requestId: string
-  sessionId: string | null
-  turnId: string | null
-  stage: LlmStage
-  condition: ExperimentGroup
-  attemptNumber: number
-  promptConfigId: string | null
-  llmConfigId: string | null
-  modelId: string
-  temperature: number
-  topP: number
-  status: LlmCallStatus
-  httpStatus: number | null
-  errorCode: string | null
-  durationMs: number
-  promptTokens: number | null
-  completionTokens: number | null
-  totalTokens: number | null
-  createdAt: Date
+export interface ListLlmConfigsFilter {
+  page: number
+  limit: number
+  search?: string
+  isActive?: boolean
+  isFrozen?: boolean
+  includeDeleted?: boolean
 }
 
-export interface InsertLlmCallLogInput {
-  requestId: string
-  sessionId: string | null
-  turnId: string | null
-  stage: LlmStage
-  condition: ExperimentGroup
-  attemptNumber: number
-  promptConfigId: string | null
-  llmConfigId: string | null
-  modelId: string
-  temperature: number
-  topP: number
-  status: LlmCallStatus
-  httpStatus: number | null
-  errorCode: string | null
-  durationMs: number
-  promptTokens: number | null
-  completionTokens: number | null
-  totalTokens: number | null
-}
+export type LlmCallLogRowRecord = typeof llmCallLogs.$inferSelect
 
-export interface LlmAuditLogInput {
-  actorId: string
-  actorRole: UserRole
-  action: string
-  entityId: string
-  beforeState: Record<string, unknown> | null
-  afterState: Record<string, unknown> | null
-  reason: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
+export type InsertLlmCallLogInput = Omit<typeof llmCallLogs.$inferInsert, 'id' | 'createdAt'>
+
+export interface ListLlmCallLogsFilter {
+  limit: number
+  cursorCreatedAt?: Date
+  cursorId?: string
+  sessionId?: string
+  stage?: LlmStage
+  status?: LlmCallStatus
 }

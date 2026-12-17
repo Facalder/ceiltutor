@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, isUniqueConstraintError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import type {
   AcceptConsentInput,
   ConsentAcceptanceDto,
@@ -12,7 +12,21 @@ import {
   getDefaultConsentServiceDeps,
   resolveStudentEffectiveConsentContext
 } from './consent.helpers'
-import type { ConsentActorContext } from './consent.types'
+import type { ConsentRecordRow } from './consent.types'
+
+function toConsentAcceptanceDto(
+  row: ConsentRecordRow,
+  fallbackProtocolId: string,
+  alreadyAccepted: boolean
+): ConsentAcceptanceDto {
+  return {
+    protocolId: row.consentProtocolId ?? fallbackProtocolId,
+    protocolVersion: row.protocolVersion,
+    accepted: true,
+    consentedAt: row.consentedAt.toISOString(),
+    alreadyAccepted
+  }
+}
 
 export function createConsentStudentService(customDeps?: Partial<ConsentServiceDeps>) {
   const deps: ConsentServiceDeps = {
@@ -21,12 +35,12 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
   }
 
   return {
-    async getActiveConsentForStudent(actor: ConsentActorContext): Promise<StudentActiveConsentDto> {
+    async getActiveConsentForStudent(actor: RequestActorContext): Promise<StudentActiveConsentDto> {
       assertRolePermission(actor.actorRole, 'consent:submit')
       const { protocol } = await resolveStudentEffectiveConsentContext(deps, {
         userId: actor.actorId,
-        labSessionId: actor.labSessionId,
-        requestId: actor.requestId
+        labSessionId: actor.labSessionId ?? null,
+        requestId: actor.requestId ?? null
       })
 
       const existingRecord = await deps.recordsRepository.findConsentRecordByUserAndVersion(
@@ -55,14 +69,14 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
     },
 
     async acceptConsent(
-      actor: ConsentActorContext,
+      actor: RequestActorContext,
       input: AcceptConsentInput
     ): Promise<ConsentAcceptanceDto> {
       assertRolePermission(actor.actorRole, 'consent:submit')
       const { experimentGroup, protocol } = await resolveStudentEffectiveConsentContext(deps, {
         userId: actor.actorId,
-        labSessionId: actor.labSessionId,
-        requestId: actor.requestId
+        labSessionId: actor.labSessionId ?? null,
+        requestId: actor.requestId ?? null
       })
 
       if (input.protocolId !== protocol.id) {
@@ -79,13 +93,7 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
         protocol.id
       )
       if (existingRecord) {
-        return {
-          protocolId: existingRecord.consentProtocolId ?? protocol.id,
-          protocolVersion: existingRecord.protocolVersion,
-          accepted: true,
-          consentedAt: existingRecord.consentedAt.toISOString(),
-          alreadyAccepted: true
-        }
+        return toConsentAcceptanceDto(existingRecord, protocol.id, true)
       }
 
       const now = deps.now()
@@ -97,8 +105,8 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
               consentProtocolId: protocol.id,
               protocolVersion: protocol.version,
               experimentGroupSnapshot: experimentGroup,
-              ipAddress: actor.ipAddress,
-              userAgent: actor.userAgent,
+              ipAddress: actor.ipAddress ?? null,
+              userAgent: actor.userAgent ?? null,
               consentedAt: now
             },
             tx,
@@ -117,13 +125,7 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
           return created
         })
 
-        return {
-          protocolId: inserted.consentProtocolId ?? protocol.id,
-          protocolVersion: inserted.protocolVersion,
-          accepted: true,
-          consentedAt: inserted.consentedAt.toISOString(),
-          alreadyAccepted: false
-        }
+        return toConsentAcceptanceDto(inserted, protocol.id, false)
       } catch (error) {
         if (isUniqueConstraintError(error)) {
           const raced = await deps.recordsRepository.findConsentRecordByUserAndVersion(
@@ -134,13 +136,7 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
             protocol.id
           )
           if (raced) {
-            return {
-              protocolId: raced.consentProtocolId ?? protocol.id,
-              protocolVersion: raced.protocolVersion,
-              accepted: true,
-              consentedAt: raced.consentedAt.toISOString(),
-              alreadyAccepted: true
-            }
+            return toConsentAcceptanceDto(raced, protocol.id, true)
           }
           throw new ConflictError(
             'Versi protokol consent yang sama sudah pernah disetujui sebelumnya'
@@ -152,13 +148,14 @@ export function createConsentStudentService(customDeps?: Partial<ConsentServiceD
 
     async assertStudentHasAcceptedConsent(params: {
       userId: string
-      labSessionId: string | null
-      requestId: string | null
+      labSessionId?: string | null
+      requestId?: string | null
     }): Promise<{ experimentGroup: ExperimentGroup; protocolVersion: string }> {
-      const { experimentGroup, protocol } = await resolveStudentEffectiveConsentContext(
-        deps,
-        params
-      )
+      const { experimentGroup, protocol } = await resolveStudentEffectiveConsentContext(deps, {
+        userId: params.userId,
+        labSessionId: params.labSessionId ?? null,
+        requestId: params.requestId ?? null
+      })
       const record = await deps.recordsRepository.findConsentRecordByUserAndVersion(
         params.userId,
         protocol.version,

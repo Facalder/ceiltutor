@@ -1,22 +1,12 @@
 import 'server-only'
+import type { blindRatings, turnConsensusRatings } from '@/server/db/schema'
 import type {
-  BlindRatingLabel,
-  ConsensusStatus,
   ExperimentGroup,
   HintCeiling,
   ProgrammingLanguage,
-  TamConstruct,
-  UserRole
+  TamConstruct
 } from '@/shared/constants'
 import type { ProcessEvidence } from '@/shared/policy'
-
-export interface ExportsActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
 
 export interface RawRq1TurnRow {
   turnId: string
@@ -38,18 +28,15 @@ export interface RawRq1TurnRow {
   createdAt: Date
 }
 
-export interface RawRq1RatingRow {
-  turnId: string
-  raterAlias: string
-  label: BlindRatingLabel
-  ratedDurationMs: number | null
-}
+export type RawRq1RatingRow = Pick<
+  typeof blindRatings.$inferSelect,
+  'turnId' | 'raterAlias' | 'label' | 'ratedDurationMs'
+>
 
-export interface RawRq1ConsensusRow {
-  turnId: string
-  finalLabel: BlindRatingLabel
-  agreementStatus: ConsensusStatus
-}
+export type RawRq1ConsensusRow = Pick<
+  typeof turnConsensusRatings.$inferSelect,
+  'turnId' | 'finalLabel' | 'agreementStatus'
+>
 
 export interface RawRq2ResponseRow {
   responseId: string

@@ -1,8 +1,10 @@
 import 'server-only'
 import { and, desc, eq, inArray, isNotNull, lte, lt, or, type SQL } from 'drizzle-orm'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import { type DbExecutor, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { auditLogs, softDeleteArchives } from '@/server/db/schema'
+import { softDeleteArchives } from '@/server/db/schema'
 import type { SoftDeletableEntityType } from '@/server/db/schema/soft-delete-archives'
 import { restoreSoftDeletedRecord } from '@/server/db/soft-delete'
 import type { SoftDeleteStatus, UserRole } from '@/shared/constants'
@@ -113,10 +115,8 @@ export const trashRepository = {
       archiveId: string
       entityType: SoftDeletableEntityType
       recordId: string
-      actorId: string
-      actorRole: UserRole
+      actor: RequestActorContext
       reason?: string
-      requestId?: string
     },
     executor: DbExecutor = getDb()
   ): Promise<boolean> {
@@ -137,28 +137,24 @@ export const trashRepository = {
             )
           )
           .returning({ id: softDeleteArchives.id }),
-      { requestId: params.requestId }
+      { requestId: params.actor.requestId ?? undefined }
     )
 
     if (updated.length === 0) {
       return false
     }
 
-    await measureDbQuery(
-      'trash.purgeArchiveById.audit',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: params.actorId,
-          actorRole: params.actorRole,
-          action: `${params.entityType}.purged`,
-          entityType: params.entityType,
-          entityId: params.recordId,
-          beforeState: { status: 'deleted', archiveId: params.archiveId },
-          afterState: { status: 'purged', archiveId: params.archiveId },
-          reason: params.reason ?? null,
-          requestId: params.requestId ?? null
-        }),
-      { requestId: params.requestId }
+    await insertAuditLog(
+      params.actor,
+      {
+        action: `${params.entityType}.purged`,
+        entityType: params.entityType,
+        entityId: params.recordId,
+        beforeState: { status: 'deleted', archiveId: params.archiveId },
+        afterState: { status: 'purged', archiveId: params.archiveId },
+        reason: params.reason ?? null
+      },
+      executor
     )
 
     return true
@@ -168,10 +164,8 @@ export const trashRepository = {
     params: {
       now: Date
       limit: number
-      actorId: string
-      actorRole: UserRole
+      actor: RequestActorContext
       reason?: string
-      requestId?: string
     },
     executor: DbExecutor = getDb()
   ): Promise<number> {
@@ -189,7 +183,7 @@ export const trashRepository = {
             )
           )
           .limit(params.limit),
-      { requestId: params.requestId }
+      { requestId: params.actor.requestId ?? undefined }
     )
 
     if (expiredRows.length === 0) {
@@ -209,25 +203,20 @@ export const trashRepository = {
           })
           .where(and(inArray(softDeleteArchives.id, ids), eq(softDeleteArchives.status, 'deleted')))
           .returning({ id: softDeleteArchives.id }),
-      { requestId: params.requestId }
+      { requestId: params.actor.requestId ?? undefined }
     )
 
     if (purged.length > 0) {
-      await measureDbQuery(
-        'trash.purgeExpiredArchives.audit',
-        () =>
-          executor.insert(auditLogs).values({
-            actorId: params.actorId,
-            actorRole: params.actorRole,
-            action: 'trash.expired_purged',
-            entityType: 'soft_delete_archives',
-            entityId: null,
-            beforeState: { status: 'deleted', count: purged.length },
-            afterState: { status: 'purged', archiveIds: purged.map((row) => row.id) },
-            reason: params.reason ?? null,
-            requestId: params.requestId ?? null
-          }),
-        { requestId: params.requestId }
+      await insertAuditLog(
+        params.actor,
+        {
+          action: 'trash.expired_purged',
+          entityType: 'soft_delete_archives',
+          beforeState: { status: 'deleted', count: purged.length },
+          afterState: { status: 'purged', archiveIds: purged.map((row) => row.id) },
+          reason: params.reason ?? null
+        },
+        executor
       )
     }
 
