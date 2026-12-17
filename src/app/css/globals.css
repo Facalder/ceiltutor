@@ -137,7 +137,7 @@
 @utility surface-chrome {
   background-color: color-mix(in oklch, var(--background) 88%, transparent);
   backdrop-filter: blur(16px) saturate(150%);
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--divider);
 
   @media (prefers-reduced-transparency: reduce) {
     background-color: var(--background);
@@ -146,16 +146,16 @@
 }
 
 @utility composer-shell {
-  border-radius: var(--radius-2xl);
-  border: 1px solid var(--border);
-  background-color: var(--card);
-  color: var(--card-foreground);
-  box-shadow: 0 1px 3px oklch(0 0 0 / 0.06);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--input);
+  background-color: var(--surface);
+  color: var(--surface-foreground);
+  box-shadow: var(--shadow-control);
   transition-property: border-color, box-shadow;
   transition-duration: 150ms;
 
-  @variant dark {
-    box-shadow: none;
+  &:hover:not(:focus-within) {
+    border-color: color-mix(in oklch, var(--foreground) 20%, transparent);
   }
 
   &:focus-within {
@@ -164,13 +164,31 @@
   }
 }
 
+@utility divider-x {
+  height: 0;
+  flex-shrink: 0;
+  border-top: 1px solid var(--divider);
+}
+
+@utility divider-y {
+  width: 0;
+  flex-shrink: 0;
+  border-left: 1px solid var(--divider);
+}
+
 @utility hairline-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--divider);
   padding-block: 0.875rem;
+}
+
+@utility zebra-rows {
+  & > :nth-child(even) {
+    background-color: color-mix(in oklch, var(--foreground) 3.5%, transparent);
+  }
 }
 
 @utility touch-target {
@@ -234,6 +252,17 @@
     transform: translateY(0);
     outline: 2px solid var(--ring);
     outline-offset: 2px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-slot$='-overlay'] {
+    backdrop-filter: none;
+  }
+
+  [data-slot='data-table-selection-bar'] {
+    background-color: var(--popover);
+    backdrop-filter: none;
   }
 }
 
