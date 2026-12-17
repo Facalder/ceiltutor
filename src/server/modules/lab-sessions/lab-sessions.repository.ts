@@ -225,6 +225,7 @@ export const labSessionsRepository = {
       actorId: string
       actorRole: UserRole
       reason?: string
+      expiresAt?: Date
       requestId?: string
     },
     executor: DbExecutor = getDb()
@@ -235,6 +236,7 @@ export const labSessionsRepository = {
       actorId: params.actorId,
       actorRole: params.actorRole,
       reason: params.reason,
+      expiresAt: params.expiresAt,
       requestId: params.requestId
     })
   }

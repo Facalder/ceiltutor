@@ -9,7 +9,8 @@ import {
   meetingNumberSchema,
   offsetPageQuerySchema,
   optionalBooleanQuerySchema,
-  optionalReasonSchema
+  optionalReasonSchema,
+  optionalRetentionDaysSchema
 } from '@/shared/zod-helpers'
 
 export const problemIdParamSchema = z.object({
@@ -136,7 +137,8 @@ export const freezeProblemSchema = z.object({
 })
 
 export const softDeleteProblemSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export type ProblemTestCaseInput = z.infer<typeof problemTestCaseSchema>

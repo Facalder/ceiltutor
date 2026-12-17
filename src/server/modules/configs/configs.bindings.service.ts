@@ -7,6 +7,7 @@ import {
   resolveEffectiveConfigSet
 } from '@/server/db/config-resolver'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   ConfigArchiveResultDto,
   ConfigBindingDto,
@@ -197,6 +198,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
       assertRolePermission(actor.actorRole, 'config:manage')
       const existing = await requireConfigBinding(deps, bindingId, actor.requestId ?? null)
 
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays)
       const archived = await deps.runInTransaction(
         async (tx) =>
           await deps.bindingsRepository.softDeleteConfigBinding(
@@ -205,6 +207,7 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
               actorId: actor.actorId,
               actorRole: actor.actorRole,
               reason: input.reason,
+              ...(expiresAt ? { expiresAt } : {}),
               requestId: actor.requestId ?? undefined
             },
             tx

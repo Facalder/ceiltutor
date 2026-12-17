@@ -197,6 +197,7 @@ export const problemsRepository = {
       actorId: string
       actorRole: UserRole
       reason?: string
+      expiresAt?: Date
       requestId?: string
     },
     executor: DbExecutor = getDb()
@@ -207,6 +208,7 @@ export const problemsRepository = {
       actorId: params.actorId,
       actorRole: params.actorRole,
       reason: params.reason,
+      expiresAt: params.expiresAt,
       requestId: params.requestId
     })
   }

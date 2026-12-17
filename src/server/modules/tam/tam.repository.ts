@@ -209,6 +209,7 @@ export const tamRepository = {
       actorRole: UserRole
       questionIds: readonly string[]
       reason?: string
+      expiresAt?: Date
       requestId?: string
     },
     executor: DbExecutor = getDb()
@@ -219,6 +220,7 @@ export const tamRepository = {
       actorId: params.actorId,
       actorRole: params.actorRole,
       reason: params.reason,
+      expiresAt: params.expiresAt,
       requestId: params.requestId,
       cascadeItems: params.questionIds.map((id) => ({
         entityType: 'tam_questions' as const,

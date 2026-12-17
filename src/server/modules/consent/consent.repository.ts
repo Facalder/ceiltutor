@@ -211,6 +211,7 @@ export const consentRepository = {
       actorId: string
       actorRole: UserRole
       reason?: string
+      expiresAt?: Date
       requestId?: string
     },
     executor: DbExecutor = getDb()
@@ -221,6 +222,7 @@ export const consentRepository = {
       actorId: params.actorId,
       actorRole: params.actorRole,
       reason: params.reason,
+      expiresAt: params.expiresAt,
       requestId: params.requestId
     })
   }

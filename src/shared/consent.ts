@@ -3,7 +3,8 @@ import {
   createVersionCodeSchema,
   offsetPageQuerySchema,
   optionalBooleanQuerySchema,
-  optionalReasonSchema
+  optionalReasonSchema,
+  optionalRetentionDaysSchema
 } from '@/shared/zod-helpers'
 
 export const consentProtocolIdParamSchema = z.object({
@@ -52,7 +53,8 @@ export const freezeConsentProtocolSchema = z.object({
 })
 
 export const softDeleteConsentProtocolSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export const acceptConsentSchema = z.object({

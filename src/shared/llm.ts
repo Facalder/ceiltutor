@@ -5,6 +5,7 @@ import {
   type LlmCallStatus,
   type LlmStage
 } from '@/shared/constants'
+import { optionalRetentionDaysSchema } from '@/shared/zod-helpers'
 
 export const LLM_PROVIDERS = ['google_gemini'] as const
 export type LlmProvider = (typeof LLM_PROVIDERS)[number]
@@ -152,7 +153,8 @@ export const freezeLlmConfigSchema = z.object({
 })
 
 export const softDeleteLlmConfigSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export type LlmExtraParams = z.infer<typeof llmExtraParamsSchema>

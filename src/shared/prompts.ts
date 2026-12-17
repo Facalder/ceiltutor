@@ -5,6 +5,7 @@ import {
   type ProgrammingLanguage
 } from '@/shared/constants'
 import { hintCeilingSchema } from '@/shared/policy'
+import { optionalRetentionDaysSchema } from '@/shared/zod-helpers'
 
 export const PROMPT_PLACEHOLDER_POLICY_DIRECTIVE = '{{POLICY_DIRECTIVE}}'
 export const PROMPT_PLACEHOLDER_PROBLEM_CONTEXT = '{{PROBLEM_CONTEXT}}'
@@ -76,7 +77,8 @@ export const freezePromptConfigSchema = z.object({
 })
 
 export const softDeletePromptConfigSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export const previewPromptAssemblySchema = z.object({

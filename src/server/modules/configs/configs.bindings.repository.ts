@@ -181,6 +181,7 @@ export const configsBindingsRepository = {
       actorId: string
       actorRole: UserRole
       reason?: string
+      expiresAt?: Date
       requestId?: string
     },
     executor: DbExecutor = getDb()
@@ -191,6 +192,7 @@ export const configsBindingsRepository = {
       actorId: params.actorId,
       actorRole: params.actorRole,
       reason: params.reason,
+      expiresAt: params.expiresAt,
       requestId: params.requestId
     })
   },

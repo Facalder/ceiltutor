@@ -4,72 +4,38 @@ import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/error
 import type { DbExecutor } from './index'
 import { toRedactedJsonSnapshot } from './redaction'
 import { auditLogs } from './schema/audit-logs'
-import { blindRatings } from './schema/blind-ratings'
-import { configBindings } from './schema/config-bindings'
-import { consentProtocols } from './schema/consent-protocols'
-import { labSessions } from './schema/lab-sessions'
-import { llmConfigs } from './schema/llm-configs'
-import { policyConfigs } from './schema/policy-configs'
-import { problems } from './schema/problems'
-import { promptConfigs } from './schema/prompt-configs'
-import { rbacPermissions } from './schema/rbac-permissions'
-import { rbacRoles } from './schema/rbac-roles'
+import { type SoftDeletableEntityType, softDeleteArchives } from './schema/soft-delete-archives'
 import {
-  type SoftDeletableEntityType,
-  softDeleteArchives,
-  type SoftDeleteCascadeItem
-} from './schema/soft-delete-archives'
-import { tamInstruments } from './schema/tam-instruments'
-import { tamQuestions } from './schema/tam-questions'
-import { tamResponses } from './schema/tam-responses'
-import { turnConsensusRatings } from './schema/turn-consensus-ratings'
-import { tutorSessions } from './schema/tutor-sessions'
-import { user } from './schema/user'
-import type { UserRole } from '@/shared/constants'
+  assertMutableEntityType,
+  groupCascadeItemsByEntity,
+  PROTECTED_SYSTEM_ENTITY_TYPES,
+  type PurgeSoftDeleteMode,
+  type PurgeSoftDeleteParams,
+  resolveArchiveExpiresAt,
+  type RestoreSoftDeleteParams,
+  SOFT_DELETABLE_TABLE_MAP,
+  type SoftDeleteParams
+} from './soft-delete.shared'
 
-const SOFT_DELETABLE_TABLE_MAP = {
-  user,
-  rbac_roles: rbacRoles,
-  rbac_permissions: rbacPermissions,
-  problems,
-  policy_configs: policyConfigs,
-  llm_configs: llmConfigs,
-  prompt_configs: promptConfigs,
-  consent_protocols: consentProtocols,
-  lab_sessions: labSessions,
-  config_bindings: configBindings,
-  tutor_sessions: tutorSessions,
-  blind_ratings: blindRatings,
-  turn_consensus_ratings: turnConsensusRatings,
-  tam_instruments: tamInstruments,
-  tam_questions: tamQuestions,
-  tam_responses: tamResponses
-} as const
-
-export interface SoftDeleteParams {
-  entityType: SoftDeletableEntityType
-  recordId: string
-  actorId: string
-  actorRole: UserRole
-  reason?: string
-  requestId?: string
-  cascadeItems?: SoftDeleteCascadeItem[]
-  expiresAt?: Date
-}
-
-export interface RestoreSoftDeleteParams {
-  entityType: SoftDeletableEntityType
-  recordId: string
-  actorId: string
-  actorRole: UserRole
-  reason?: string
-  requestId?: string
+export {
+  PROTECTED_SYSTEM_ENTITY_TYPES,
+  resolveArchiveExpiresAt,
+  type PurgeSoftDeleteMode,
+  type PurgeSoftDeleteParams,
+  type RestoreSoftDeleteParams,
+  type SoftDeleteParams
 }
 
 export async function softDeleteRecord(
   executor: DbExecutor,
   params: SoftDeleteParams
 ): Promise<{ archiveId: string; deletedAt: Date }> {
+  assertMutableEntityType(params.entityType)
+  const cascadeItems = params.cascadeItems ?? []
+  for (const item of cascadeItems) {
+    assertMutableEntityType(item.entityType)
+  }
+
   const targetTable = SOFT_DELETABLE_TABLE_MAP[params.entityType]
   const existingRows = await executor
     .select()
@@ -86,18 +52,18 @@ export async function softDeleteRecord(
   }
 
   const now = new Date()
-  const cascadeItems = params.cascadeItems ?? []
-  const frozenCol = (targetTable as { isFrozen?: typeof consentProtocols.isFrozen }).isFrozen
+  const frozenCol = (targetTable as { isFrozen?: { _: unknown } }).isFrozen
   const deleteCondition = frozenCol
-    ? and(eq(targetTable.id, params.recordId), isNull(targetTable.deletedAt), eq(frozenCol, false))
+    ? and(
+        eq(targetTable.id, params.recordId),
+        isNull(targetTable.deletedAt),
+        eq(frozenCol as never, false)
+      )
     : and(eq(targetTable.id, params.recordId), isNull(targetTable.deletedAt))
 
   const deletedRows = await executor
     .update(targetTable)
-    .set({
-      deletedAt: now,
-      deletedBy: params.actorId
-    })
+    .set({ deletedAt: now, deletedBy: params.actorId })
     .where(deleteCondition)
     .returning({ id: targetTable.id })
 
@@ -105,21 +71,12 @@ export async function softDeleteRecord(
     throw new ConflictError('Rekaman sudah dihapus atau dibekukan secara bersamaan')
   }
 
-  const groupedCascades = new Map<SoftDeletableEntityType, string[]>()
-  for (const item of cascadeItems) {
-    const ids = groupedCascades.get(item.entityType) ?? []
-    ids.push(item.recordId)
-    groupedCascades.set(item.entityType, ids)
-  }
-
+  const groupedCascades = groupCascadeItemsByEntity(cascadeItems)
   for (const [childEntityType, childIds] of groupedCascades.entries()) {
     const childTable = SOFT_DELETABLE_TABLE_MAP[childEntityType]
     await executor
       .update(childTable)
-      .set({
-        deletedAt: now,
-        deletedBy: params.actorId
-      })
+      .set({ deletedAt: now, deletedBy: params.actorId })
       .where(and(inArray(childTable.id, childIds), isNull(childTable.deletedAt)))
   }
 
@@ -187,11 +144,7 @@ export async function restoreSoftDeletedRecord(
   const targetTable = SOFT_DELETABLE_TABLE_MAP[params.entityType]
   const restoredRows = await executor
     .update(targetTable)
-    .set({
-      deletedAt: null,
-      restoredAt: now,
-      restoredBy: params.actorId
-    })
+    .set({ deletedAt: null, restoredAt: now, restoredBy: params.actorId })
     .where(and(eq(targetTable.id, params.recordId), isNotNull(targetTable.deletedAt)))
     .returning({ id: targetTable.id })
 
@@ -199,23 +152,13 @@ export async function restoreSoftDeletedRecord(
     throw new ConflictError('Baris sumber tidak berada dalam kondisi soft-deleted')
   }
 
-  const groupedCascades = new Map<SoftDeletableEntityType, string[]>()
-  for (const item of archive.cascadeManifest) {
-    const ids = groupedCascades.get(item.entityType) ?? []
-    ids.push(item.recordId)
-    groupedCascades.set(item.entityType, ids)
-  }
-
+  const groupedCascades = groupCascadeItemsByEntity(archive.cascadeManifest)
   let restoredCascadeCount = 0
   for (const [childEntityType, childIds] of groupedCascades.entries()) {
     const childTable = SOFT_DELETABLE_TABLE_MAP[childEntityType]
     const childRestored = await executor
       .update(childTable)
-      .set({
-        deletedAt: null,
-        restoredAt: now,
-        restoredBy: params.actorId
-      })
+      .set({ deletedAt: null, restoredAt: now, restoredBy: params.actorId })
       .where(and(inArray(childTable.id, childIds), isNotNull(childTable.deletedAt)))
       .returning({ id: childTable.id })
     restoredCascadeCount += childRestored.length
@@ -243,9 +186,75 @@ export async function restoreSoftDeletedRecord(
     requestId: params.requestId ?? null
   })
 
+  return { archiveId: archive.id, restoredAt: now, restoredCascadeCount }
+}
+
+export async function purgeSoftDeletedRecord(
+  executor: DbExecutor,
+  params: PurgeSoftDeleteParams
+): Promise<{
+  archiveId: string
+  entityType: SoftDeletableEntityType
+  recordId: string
+  purgedAt: Date
+}> {
+  const archiveRows = await executor
+    .select()
+    .from(softDeleteArchives)
+    .where(eq(softDeleteArchives.id, params.archiveId))
+    .limit(1)
+
+  const archive = archiveRows[0]
+  if (!archive) {
+    throw new NotFoundError('Arsip soft-delete tidak ditemukan')
+  }
+  if (archive.status !== 'deleted') {
+    throw new ConflictError('Hanya arsip berstatus deleted yang dapat dibersihkan permanen')
+  }
+  assertMutableEntityType(archive.entityType)
+
+  const mode = params.mode ?? 'hard_delete'
+  if (mode === 'hard_delete') {
+    const groupedCascades = groupCascadeItemsByEntity(archive.cascadeManifest)
+    for (const [childEntityType, childIds] of groupedCascades.entries()) {
+      const childTable = SOFT_DELETABLE_TABLE_MAP[childEntityType]
+      await executor
+        .delete(childTable)
+        .where(and(inArray(childTable.id, childIds), isNotNull(childTable.deletedAt)))
+    }
+    const targetTable = SOFT_DELETABLE_TABLE_MAP[archive.entityType]
+    await executor
+      .delete(targetTable)
+      .where(and(eq(targetTable.id, archive.recordId), isNotNull(targetTable.deletedAt)))
+  }
+
+  const updated = await executor
+    .update(softDeleteArchives)
+    .set({ status: 'purged', snapshot: {}, cascadeManifest: [] })
+    .where(and(eq(softDeleteArchives.id, archive.id), eq(softDeleteArchives.status, 'deleted')))
+    .returning({ id: softDeleteArchives.id })
+
+  if (updated.length === 0) {
+    throw new ConflictError('Arsip soft-delete sudah dipulihkan atau dibersihkan sebelumnya')
+  }
+
+  const purgedAt = new Date()
+  await executor.insert(auditLogs).values({
+    actorId: params.actorId,
+    actorRole: params.actorRole,
+    action: `${archive.entityType}.purged`,
+    entityType: archive.entityType,
+    entityId: archive.recordId,
+    beforeState: { status: 'deleted', archiveId: archive.id },
+    afterState: { status: 'purged', archiveId: archive.id, mode },
+    reason: params.reason ?? null,
+    requestId: params.requestId ?? null
+  })
+
   return {
     archiveId: archive.id,
-    restoredAt: now,
-    restoredCascadeCount
+    entityType: archive.entityType,
+    recordId: archive.recordId,
+    purgedAt
   }
 }

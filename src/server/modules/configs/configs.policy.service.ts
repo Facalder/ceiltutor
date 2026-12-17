@@ -3,6 +3,7 @@ import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '@
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { bumpVersionedCacheToken } from '@/server/cache/versioned'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import { validatePolicyConfigConsistency } from '@/server/policy'
 import type {
   ConfigArchiveResultDto,
@@ -266,6 +267,7 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
         throw new ForbiddenError('Konfigurasi policy yang sudah dibekukan tidak dapat dihapus')
       }
 
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays)
       const archived = await deps.runInTransaction(
         async (tx) =>
           await deps.policyRepository.softDeletePolicyConfig(
@@ -274,6 +276,7 @@ export function createConfigsPolicyService(customDeps?: Partial<ConfigsServiceDe
               actorId: actor.actorId,
               actorRole: actor.actorRole,
               reason: input.reason,
+              ...(expiresAt ? { expiresAt } : {}),
               requestId: actor.requestId ?? undefined
             },
             tx

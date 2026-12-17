@@ -14,6 +14,7 @@ import {
   type ProcessEvidence,
   processEvidenceSchema
 } from '@/shared/policy'
+import { optionalRetentionDaysSchema } from '@/shared/zod-helpers'
 
 const optionalBooleanQuerySchema = z
   .enum(['true', 'false'])
@@ -113,7 +114,8 @@ export const freezePolicyConfigSchema = z.object({
 })
 
 export const softDeletePolicyConfigSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export const listConfigBindingsQuerySchema = z.object({
@@ -181,7 +183,8 @@ export const updateConfigBindingSchema = z
   })
 
 export const softDeleteConfigBindingSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export const resolvePolicyPreviewQuerySchema = z.object({
