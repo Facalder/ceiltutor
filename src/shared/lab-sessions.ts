@@ -4,7 +4,8 @@ import {
   meetingNumberSchema,
   offsetPageQuerySchema,
   optionalBooleanQuerySchema,
-  optionalReasonSchema
+  optionalReasonSchema,
+  optionalRetentionDaysSchema
 } from '@/shared/zod-helpers'
 
 export const labSessionIdParamSchema = z.object({
@@ -87,7 +88,8 @@ export const generateLabSessionOtpSchema = z.object({
 })
 
 export const softDeleteLabSessionSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export type ListLabSessionsQuery = z.infer<typeof listLabSessionsQuerySchema>

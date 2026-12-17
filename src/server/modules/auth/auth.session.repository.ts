@@ -1,5 +1,5 @@
 import 'server-only'
-import { and, eq, inArray } from 'drizzle-orm'
+import { and, eq, inArray, ne } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
@@ -54,6 +54,39 @@ export const authSessionRepository = {
           .where(inArray(session.id, sessionIds)),
       { requestId }
     )
+  },
+
+  async revokeOtherOpenSessions(
+    userId: string,
+    keepSessionId: string,
+    revokedAt: Date,
+    revokedReason: string,
+    revokedBy: string,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<number> {
+    const rows = await measureDbQuery(
+      'auth.revokeOtherOpenSessions',
+      () =>
+        executor
+          .update(session)
+          .set({
+            isRevoked: true,
+            revokedAt,
+            revokedReason,
+            revokedBy
+          })
+          .where(
+            and(
+              eq(session.userId, userId),
+              eq(session.isRevoked, false),
+              ne(session.id, keepSessionId)
+            )
+          )
+          .returning({ id: session.id }),
+      { requestId }
+    )
+    return rows.length
   },
 
   async touchSessionLastSeen(

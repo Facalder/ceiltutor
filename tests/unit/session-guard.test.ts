@@ -122,6 +122,12 @@ describe('session guard and RBAC middlewares', () => {
     app.get('/mod', guards.requireAuth, guards.requirePermission('lab_session:generate_otp'), (c) =>
       c.json({ ok: true })
     )
+    app.get(
+      '/multi',
+      guards.requireAuth,
+      guards.requirePermission('trash:manage', 'config:manage'),
+      (c) => c.json({ ok: true })
+    )
     app.get('/admin', guards.requireAuth, guards.requireRole('admin'), (c) => c.json({ ok: true }))
 
     const publicAnon = await app.request('/public')
@@ -136,6 +142,10 @@ describe('session guard and RBAC middlewares', () => {
     expect((await app.request('/mod', { headers: { 'x-mock-role': 'moderator' } })).status).toBe(
       200
     )
+    expect((await app.request('/multi', { headers: { 'x-mock-role': 'moderator' } })).status).toBe(
+      403
+    )
+    expect((await app.request('/multi', { headers: { 'x-mock-role': 'admin' } })).status).toBe(200)
     expect((await app.request('/admin', { headers: { 'x-mock-role': 'moderator' } })).status).toBe(
       403
     )

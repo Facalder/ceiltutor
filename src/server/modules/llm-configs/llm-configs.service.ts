@@ -2,6 +2,7 @@ import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   CreateLlmConfigInput,
   FreezeLlmConfigInput,
@@ -217,6 +218,7 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
         throw new ForbiddenError('Konfigurasi LLM yang sudah dibekukan tidak dapat dihapus')
       }
 
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays)
       const archived = await deps.runInTransaction(
         async (tx) =>
           await deps.repository.softDeleteLlmConfig(
@@ -225,6 +227,7 @@ export function createLlmConfigsService(customDeps?: Partial<LlmConfigsServiceDe
               actorId: actor.actorId,
               actorRole: actor.actorRole,
               reason: input.reason,
+              ...(expiresAt ? { expiresAt } : {}),
               requestId: actor.requestId ?? undefined
             },
             tx

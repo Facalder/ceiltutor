@@ -127,8 +127,7 @@ export function createConfigsController(options?: CreateConfigsControllerOptions
     .delete(
       '/policies/:policyId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('config:manage'),
+      requirePermission('trash:manage', 'config:manage'),
       zValidator('param', policyConfigIdParamSchema, zodValidationHook),
       zValidator('json', softDeletePolicyConfigSchema, zodValidationHook),
       async (c) => {
@@ -197,8 +196,7 @@ export function createConfigsController(options?: CreateConfigsControllerOptions
     .delete(
       '/bindings/:bindingId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('config:manage'),
+      requirePermission('trash:manage', 'config:manage'),
       zValidator('param', configBindingIdParamSchema, zodValidationHook),
       zValidator('json', softDeleteConfigBindingSchema, zodValidationHook),
       async (c) => {

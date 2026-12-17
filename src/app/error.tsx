@@ -1,6 +1,15 @@
 'use client'
 
-import { Button } from '@base-ui/react/button'
+import { ArrowCounterClockwiseIcon, WarningOctagonIcon } from '@phosphor-icons/react'
+import { Button } from '@/components/ui/button'
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle
+} from '@/components/ui/empty'
 
 interface ErrorPageProps {
   error: Error & { digest?: string }
@@ -9,13 +18,27 @@ interface ErrorPageProps {
 
 export default function SegmentError({ error, reset }: ErrorPageProps) {
   return (
-    <main>
-      <h1>Terjadi Kesalahan</h1>
-      <p>Maaf, sistem mengalami gangguan saat memuat halaman ini.</p>
-      {error.digest ? <p>Kode referensi: {error.digest}</p> : null}
-      <Button type="button" onClick={reset}>
-        Coba Lagi
-      </Button>
+    <main className="app-container flex min-h-dvh items-center justify-center py-12">
+      <Empty className="max-w-md border border-border bg-card">
+        <EmptyHeader>
+          <EmptyMedia variant="icon" className="text-destructive">
+            <WarningOctagonIcon aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle className="type-section-title">Halaman gagal dimuat</EmptyTitle>
+          <EmptyDescription>
+            Sistem mengalami gangguan saat memuat tampilan ini. Coba muat ulang halaman.
+          </EmptyDescription>
+          {error.digest ? (
+            <p className="font-mono text-xs text-muted-foreground">Referensi: {error.digest}</p>
+          ) : null}
+        </EmptyHeader>
+        <EmptyContent>
+          <Button type="button" onClick={reset}>
+            <ArrowCounterClockwiseIcon data-icon="inline-start" />
+            Muat Ulang Halaman
+          </Button>
+        </EmptyContent>
+      </Empty>
     </main>
   )
 }

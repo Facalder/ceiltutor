@@ -11,7 +11,8 @@ import {
   hasForbiddenObjectKey,
   offsetPageQuerySchema,
   optionalBooleanQuerySchema,
-  optionalReasonSchema
+  optionalReasonSchema,
+  optionalRetentionDaysSchema
 } from '@/shared/zod-helpers'
 
 export const tamInstrumentIdParamSchema = z.object({
@@ -165,7 +166,8 @@ export const freezeTamInstrumentSchema = z.object({
 })
 
 export const softDeleteTamInstrumentSchema = z.object({
-  reason: optionalReasonSchema
+  reason: optionalReasonSchema,
+  retentionDays: optionalRetentionDaysSchema
 })
 
 export const submitTamResponseSchema = z

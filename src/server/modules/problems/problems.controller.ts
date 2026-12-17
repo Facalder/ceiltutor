@@ -118,8 +118,7 @@ export function createProblemsController(options?: CreateProblemsControllerOptio
     .delete(
       '/:problemId',
       authGuard,
-      requirePermission('trash:manage'),
-      requirePermission('problem:manage'),
+      requirePermission('trash:manage', 'problem:manage'),
       zValidator('param', problemIdParamSchema, zodValidationHook),
       zValidator('json', softDeleteProblemSchema, zodValidationHook),
       async (c) => {

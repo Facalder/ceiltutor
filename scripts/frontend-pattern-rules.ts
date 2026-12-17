@@ -4,6 +4,7 @@ interface FrontendAstFacts {
   hasUseClientLine: number | null
   imports: { specifier: string; line: number; named: string[] }[]
   rawFetchLines: number[]
+  rawHrLines: number[]
   useFetchDeclLines: number[]
   useEffectLines: number[]
   apiClientRefLines: number[]
@@ -39,6 +40,7 @@ function collectFrontendFacts(filePath: string, content: string): FrontendAstFac
   const sf = ts.createSourceFile(filePath, content, ts.ScriptTarget.Latest, true, kind)
   const imports: FrontendAstFacts['imports'] = []
   const rawFetchLines: number[] = []
+  const rawHrLines: number[] = []
   const useFetchDeclLines: number[] = []
   const useEffectLines: number[] = []
   const apiClientRefLines: number[] = []
@@ -94,6 +96,13 @@ function collectFrontendFacts(filePath: string, content: string): FrontendAstFac
     if (ts.isIdentifier(node) && node.text === 'apiClient' && !ts.isImportSpecifier(node.parent)) {
       apiClientRefLines.push(lineOf(sf, node))
     }
+    if (
+      (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) &&
+      ts.isIdentifier(node.tagName) &&
+      node.tagName.text === 'hr'
+    ) {
+      rawHrLines.push(lineOf(sf, node))
+    }
     ts.forEachChild(node, visit)
   }
 
@@ -102,6 +111,7 @@ function collectFrontendFacts(filePath: string, content: string): FrontendAstFac
     hasUseClientLine,
     imports,
     rawFetchLines,
+    rawHrLines,
     useFetchDeclLines,
     useEffectLines,
     apiClientRefLines,
@@ -259,6 +269,12 @@ export function checkFrontendPatternRules(filePath: string, content: string): st
       )
     }
     violations.push(...checkFeatureLayer(normalized, facts))
+  }
+
+  for (const line of facts.rawHrLines) {
+    violations.push(
+      `${normalized}:${line}: dilarang memakai <hr>; gunakan whitespace, kontras permukaan, tipografi, borderless card, atau zebra striping`
+    )
   }
 
   if (

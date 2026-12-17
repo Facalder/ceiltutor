@@ -2,6 +2,7 @@ import 'server-only'
 import { ConflictError, ForbiddenError, isUniqueConstraintError } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   AdminProblemDto,
   CreateProblemInput,
@@ -261,6 +262,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
         throw new ForbiddenError('Paket soal yang sudah dibekukan tidak dapat dihapus')
       }
 
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays, deps.now())
       const archived = await deps.runInTransaction(
         async (tx) =>
           await deps.repository.softDeleteProblem(
@@ -269,6 +271,7 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
               actorId: actor.actorId,
               actorRole: actor.actorRole,
               reason: input.reason,
+              ...(expiresAt ? { expiresAt } : {}),
               requestId: actor.requestId ?? undefined
             },
             tx

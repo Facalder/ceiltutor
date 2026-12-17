@@ -54,14 +54,61 @@ export async function seedRbacCatalog(
 
   const [roleRows, permissionRows] = await Promise.all([
     tx
-      .select({ id: rbacRoles.id, name: rbacRoles.name })
+      .select({
+        id: rbacRoles.id,
+        name: rbacRoles.name,
+        displayName: rbacRoles.displayName,
+        description: rbacRoles.description
+      })
       .from(rbacRoles)
       .where(and(inArray(rbacRoles.name, [...USER_ROLES]), isNull(rbacRoles.deletedAt))),
     tx
-      .select({ id: rbacPermissions.id, code: rbacPermissions.code })
+      .select({
+        id: rbacPermissions.id,
+        code: rbacPermissions.code,
+        resource: rbacPermissions.resource,
+        action: rbacPermissions.action,
+        description: rbacPermissions.description
+      })
       .from(rbacPermissions)
       .where(isNull(rbacPermissions.deletedAt))
   ])
+
+  const roleByName = new Map(catalog.roles.map((r) => [r.name, r]))
+  for (const row of roleRows) {
+    const target = roleByName.get(row.name)
+    if (
+      target &&
+      (row.displayName !== target.displayName || row.description !== target.description)
+    ) {
+      await tx
+        .update(rbacRoles)
+        .set({ displayName: target.displayName, description: target.description })
+        .where(eq(rbacRoles.id, row.id))
+    }
+  }
+
+  const permByCode = new Map<string, (typeof catalog.permissions)[number]>(
+    catalog.permissions.map((p) => [p.code, p])
+  )
+  for (const row of permissionRows) {
+    const target = permByCode.get(row.code)
+    const changed =
+      target &&
+      (row.resource !== target.resource ||
+        row.action !== target.action ||
+        row.description !== target.description)
+    if (target && changed) {
+      await tx
+        .update(rbacPermissions)
+        .set({
+          resource: target.resource,
+          action: target.action,
+          description: target.description
+        })
+        .where(eq(rbacPermissions.id, row.id))
+    }
+  }
 
   const roleIds = new Map<UserRole, string>()
   for (const row of roleRows) {
@@ -72,6 +119,7 @@ export async function seedRbacCatalog(
 
   const permissionIds = new Map(permissionRows.map((row) => [row.code, row.id]))
   const pairs: Array<{ roleId: string; permissionId: string; assignedBy: string | null }> = []
+  const expectedPairKeys = new Set<string>()
 
   for (const roleName of USER_ROLES) {
     const roleId = roleIds.get(roleName)
@@ -79,7 +127,26 @@ export async function seedRbacCatalog(
     for (const permCode of catalog.rolePermissionMap[roleName]) {
       const permissionId = permissionIds.get(permCode)
       if (!permissionId) continue
+      expectedPairKeys.add(`${roleId}:${permissionId}`)
       pairs.push({ roleId, permissionId, assignedBy })
+    }
+  }
+
+  const systemRoleIds = Array.from(roleIds.values())
+  if (systemRoleIds.length > 0) {
+    const existingPairs = await tx
+      .select({
+        id: rbacRolePermissions.id,
+        roleId: rbacRolePermissions.roleId,
+        permissionId: rbacRolePermissions.permissionId
+      })
+      .from(rbacRolePermissions)
+      .where(inArray(rbacRolePermissions.roleId, systemRoleIds))
+    const staleIds = existingPairs
+      .filter((item) => !expectedPairKeys.has(`${item.roleId}:${item.permissionId}`))
+      .map((item) => item.id)
+    if (staleIds.length > 0) {
+      await tx.delete(rbacRolePermissions).where(inArray(rbacRolePermissions.id, staleIds))
     }
   }
 

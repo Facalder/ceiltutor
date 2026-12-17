@@ -11,14 +11,20 @@ import {
   type BetterAuthResolvedSession
 } from '@/server/auth/adapter'
 import { hashSecretValue, verifySecretValue } from '@/server/auth/crypto'
+import type { RequestActorContext } from '@/server/auth/permissions'
+import { type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import { getEnv } from '@/server/env'
 import type {
   AuthSessionResponseDto,
+  ChangeOwnPasswordInput,
+  ChangePasswordResultDto,
   StaffLoginInput,
   StudentActivatePinInput,
   StudentLoginInput
 } from '@/shared/auth'
 import { isUserCurrentlyBanned } from './auth.mapper'
+import { executeChangeOwnPassword } from './auth.password'
 import { authRepository } from './auth.repository'
 import { authSessionRepository } from './auth.session.repository'
 import {
@@ -34,6 +40,8 @@ export interface AuthServiceDeps {
   repository: typeof authRepository
   sessionRepository: typeof authSessionRepository
   adapter: AuthAdapter
+  recordAuditLog: typeof insertAuditLog
+  runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   hashSecret: (plain: string) => Promise<string>
   verifySecret: (plain: string, hash: string) => Promise<boolean>
   now: () => Date
@@ -49,6 +57,8 @@ function getDefaultAuthServiceDeps(): AuthServiceDeps {
     repository: authRepository,
     sessionRepository: authSessionRepository,
     adapter: authAdapter,
+    recordAuditLog: insertAuditLog,
+    runInTransaction: (fn) => getDb().transaction(fn),
     hashSecret: hashSecretValue,
     verifySecret: verifySecretValue,
     now: () => new Date(),
@@ -251,6 +261,14 @@ export function createAuthService(customDeps?: Partial<AuthServiceDeps>) {
         meta,
         headers
       })
+    },
+
+    async changeOwnPassword(
+      actor: RequestActorContext,
+      currentSessionId: string,
+      input: ChangeOwnPasswordInput
+    ): Promise<ChangePasswordResultDto> {
+      return await executeChangeOwnPassword(deps, actor, currentSessionId, input)
     }
   }
 }

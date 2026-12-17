@@ -13,14 +13,17 @@ import {
   createUserSchema,
   listModeratorStudentsQuerySchema,
   listUsersQuerySchema,
+  resetStaffPasswordSchema,
   resetStudentPinSchema,
   restoreUserSchema,
+  revokeUserSessionsSchema,
   softDeleteUserSchema,
   unbanUserSchema,
   updateUserSchema,
   userIdParamSchema
 } from '@/shared/users'
 import { usersAdminOpsService } from './users.admin-ops.service'
+import { usersCredentialsService } from './users.credentials.service'
 import { usersLifecycleService } from './users.lifecycle.service'
 import { usersService } from './users.service'
 
@@ -28,6 +31,7 @@ export interface CreateUsersControllerOptions {
   service?: typeof usersService
   adminOpsService?: typeof usersAdminOpsService
   lifecycleService?: typeof usersLifecycleService
+  credentialsService?: typeof usersCredentialsService
   requireAuthMiddleware?: MiddlewareHandler<AppEnv>
 }
 
@@ -35,6 +39,7 @@ export function createUsersController(options?: CreateUsersControllerOptions) {
   const core = options?.service ?? usersService
   const adminOps = options?.adminOpsService ?? usersAdminOpsService
   const lifecycle = options?.lifecycleService ?? usersLifecycleService
+  const credentials = options?.credentialsService ?? usersCredentialsService
   const authGuard = options?.requireAuthMiddleware ?? requireAuth
 
   return new Hono<AppEnv>()
@@ -84,8 +89,7 @@ export function createUsersController(options?: CreateUsersControllerOptions) {
     .post(
       '/bulk-students',
       authGuard,
-      requirePermission('user:manage'),
-      requirePermission('user:assign_group'),
+      requirePermission('user:manage', 'user:assign_group'),
       zValidator('json', bulkImportStudentsSchema, zodValidationHook),
       async (c) => {
         const result = await lifecycle.bulkImportStudents(
@@ -147,7 +151,37 @@ export function createUsersController(options?: CreateUsersControllerOptions) {
       zValidator('param', userIdParamSchema, zodValidationHook),
       zValidator('json', resetStudentPinSchema, zodValidationHook),
       async (c) => {
-        const result = await core.resetStudentPin(
+        const result = await credentials.resetStudentPin(
+          extractRequestActor(c),
+          c.req.valid('param').userId,
+          c.req.valid('json')
+        )
+        return jsonOk(c, result)
+      }
+    )
+    .post(
+      '/:userId/reset-password',
+      authGuard,
+      requirePermission('user:manage'),
+      zValidator('param', userIdParamSchema, zodValidationHook),
+      zValidator('json', resetStaffPasswordSchema, zodValidationHook),
+      async (c) => {
+        const result = await credentials.resetStaffPassword(
+          extractRequestActor(c),
+          c.req.valid('param').userId,
+          c.req.valid('json')
+        )
+        return jsonOk(c, result)
+      }
+    )
+    .post(
+      '/:userId/revoke-sessions',
+      authGuard,
+      requirePermission('user:manage'),
+      zValidator('param', userIdParamSchema, zodValidationHook),
+      zValidator('json', revokeUserSessionsSchema, zodValidationHook),
+      async (c) => {
+        const result = await credentials.revokeUserSessions(
           extractRequestActor(c),
           c.req.valid('param').userId,
           c.req.valid('json')

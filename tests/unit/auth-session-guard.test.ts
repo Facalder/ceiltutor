@@ -4,6 +4,8 @@ vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import type { AuthAdapter, BetterAuthResolvedSession } from '@/server/auth/adapter'
+import type { DbTransaction } from '@/server/db'
+import type { AuditLogEntry } from '@/server/db/audit'
 import { createAuthService } from '@/server/modules/auth/auth.service'
 import type {
   AuthOpenSessionRecord,
@@ -23,7 +25,10 @@ const baseMeta: AuthRequestMeta = {
 function createStaffSessionHarness() {
   const now = new Date('2026-12-04T09:00:00.000Z')
   const logs: SessionAccessLogInput[] = []
+  const auditLogs: AuditLogEntry[] = []
   const revokedCalls: Array<{ ids: string[]; reason: string; revokedBy: string | null }> = []
+  const otherSessionsRevoked: Array<{ userId: string; keepSessionId: string }> = []
+  const updatedPasswords: Array<{ userId: string; passwordHash: string }> = []
   const touchedSessions: Array<{ id: string; lastPath: string | null }> = []
 
   const staffUser: AuthStaffRecord = {
@@ -47,6 +52,10 @@ function createStaffSessionHarness() {
     repository: {
       findActiveUserByNim: async () => null,
       findActiveStaffByEmail: async () => currentStaff,
+      findActiveStaffById: async () => currentStaff,
+      upsertStaffCredentialPassword: async (userId, passwordHash) => {
+        updatedPasswords.push({ userId, passwordHash })
+      },
       findLabSessionByCode: async () => null,
       findActiveCredentialByUserId: async () => null,
       createParticipantCredential: async () => ({ id: 'cred-1' }),
@@ -58,6 +67,10 @@ function createStaffSessionHarness() {
       revokeSessionsByIds: async (ids, _at, reason, revokedBy) => {
         revokedCalls.push({ ids, reason, revokedBy })
       },
+      revokeOtherOpenSessions: async (userId, keepSessionId) => {
+        otherSessionsRevoked.push({ userId, keepSessionId })
+        return 1
+      },
       touchSessionLastSeen: async (id, _at, lastPath) => {
         touchedSessions.push({ id, lastPath })
       },
@@ -65,6 +78,11 @@ function createStaffSessionHarness() {
         logs.push(...entries)
       }
     },
+    recordAuditLog: async (_actor, entry) => {
+      auditLogs.push(entry)
+    },
+    runInTransaction: async <T>(fn: (tx: DbTransaction) => Promise<T>) =>
+      await fn({} as DbTransaction),
     adapter: {
       issueSessionForUser: async (input) => {
         if (issueSessionError) {
@@ -95,7 +113,10 @@ function createStaffSessionHarness() {
     service,
     now,
     logs,
+    auditLogs,
     revokedCalls,
+    otherSessionsRevoked,
+    updatedPasswords,
     touchedSessions,
     staffUser,
     setOpenSessions: (next: AuthOpenSessionRecord[]) => {
@@ -234,5 +255,43 @@ describe('staff login, session verification, logout, and RBAC guards', () => {
         new Headers()
       )
     ).rejects.toBeInstanceOf(ConflictError)
+  })
+
+  it('changes staff own password, revokes other sessions, and blocks invalid cases', async () => {
+    const harness = createStaffSessionHarness()
+    const staffActor = {
+      actorId: harness.staffUser.id,
+      actorRole: 'admin' as const,
+      requestId: null
+    }
+    const payload = {
+      currentPassword: 'AdminPass123!',
+      newPassword: 'NewAdminPass123!',
+      revokeOtherSessions: true
+    }
+
+    await expect(
+      harness.service.changeOwnPassword(
+        { actorId: harness.staffUser.id, actorRole: 'student', requestId: null },
+        'sess-1',
+        payload
+      )
+    ).rejects.toBeInstanceOf(ForbiddenError)
+
+    await expect(
+      harness.service.changeOwnPassword(staffActor, 'sess-1', {
+        ...payload,
+        currentPassword: 'WrongPassword!'
+      })
+    ).rejects.toBeInstanceOf(UnauthorizedError)
+
+    const changed = await harness.service.changeOwnPassword(staffActor, 'sess-1', payload)
+    expect(changed).toEqual({ changed: true, revokedSessionsCount: 1 })
+    expect(harness.updatedPasswords[0]?.passwordHash).toBe('hash:NewAdminPass123!')
+    expect(harness.otherSessionsRevoked).toEqual([
+      { userId: harness.staffUser.id, keepSessionId: 'sess-1' }
+    ])
+    expect(harness.auditLogs.at(-1)?.action).toBe('auth.password_changed')
+    expect(JSON.stringify(harness.auditLogs)).not.toContain('NewAdminPass123!')
   })
 })

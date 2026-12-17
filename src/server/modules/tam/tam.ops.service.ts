@@ -1,6 +1,7 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   AdminTamInstrumentDto,
   FreezeTamInstrumentInput,
@@ -90,6 +91,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
       )
       const questionIds = (questionsMap.get(existing.id) ?? []).map((q) => q.id)
 
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays, deps.now())
       const archived = await deps.runInTransaction(
         async (tx) =>
           await deps.repository.softDeleteInstrument(
@@ -99,6 +101,7 @@ export function createTamOpsService(customDeps?: Partial<TamServiceDeps>) {
               actorRole: actor.actorRole,
               questionIds,
               reason: input.reason,
+              ...(expiresAt ? { expiresAt } : {}),
               requestId: actor.requestId ?? undefined
             },
             tx

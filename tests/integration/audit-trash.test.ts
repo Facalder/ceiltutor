@@ -11,6 +11,7 @@ import { resetLoggerCache } from '@/server/logging/logger'
 import { createAuditLogsController } from '@/server/modules/audit-logs/audit-logs.controller'
 import type { auditLogsService } from '@/server/modules/audit-logs/audit-logs.service'
 import { createTrashController } from '@/server/modules/trash/trash.controller'
+import type { trashPurgeService } from '@/server/modules/trash/trash.purge.service'
 import type { trashService } from '@/server/modules/trash/trash.service'
 import type { UserRole } from '@/shared/constants'
 
@@ -101,6 +102,12 @@ function buildAuditTrashApp() {
 
   const fakeTrash: typeof trashService = {
     listTrashArchives: async () => ({ items: [], nextCursor: null, hasMore: false, limit: 20 }),
+    getTrashSummary: async () => ({
+      total: 1,
+      expiredDeletedCount: 0,
+      byStatus: { deleted: 1, restored: 0, purged: 0 },
+      byEntityType: [{ entityType: 'problems', deleted: 1, restored: 0, purged: 0 }]
+    }),
     getTrashArchiveDetail: async () => ({
       id: ARCHIVE_ID,
       entityType: 'problems',
@@ -117,6 +124,11 @@ function buildAuditTrashApp() {
       snapshot: { code: 'P1' },
       cascadeManifest: []
     }),
+    updateArchiveRetention: async () => ({
+      archiveId: ARCHIVE_ID,
+      expiresAt: '2026-12-19T01:00:00.000Z',
+      updatedAt: '2026-12-05T02:00:00.000Z'
+    }),
     restoreTrashArchive: async () => ({
       archiveId: ARCHIVE_ID,
       entityType: 'problems',
@@ -124,14 +136,44 @@ function buildAuditTrashApp() {
       restoredAt: '2026-12-05T02:00:00.000Z',
       restoredCascadeCount: 0
     }),
+    bulkRestoreTrashArchives: async () => ({
+      restoredCount: 1,
+      restoredAt: '2026-12-05T02:00:00.000Z',
+      items: [
+        {
+          archiveId: ARCHIVE_ID,
+          entityType: 'problems',
+          recordId: RECORD_ID,
+          restoredAt: '2026-12-05T02:00:00.000Z',
+          restoredCascadeCount: 0
+        }
+      ]
+    })
+  }
+
+  const fakeTrashPurge: typeof trashPurgeService = {
     purgeTrashArchive: async () => ({
       archiveId: ARCHIVE_ID,
       entityType: 'problems',
       recordId: RECORD_ID,
       purgedAt: '2026-12-05T02:10:00.000Z'
     }),
+    bulkPurgeTrashArchives: async (_actor, input) => ({
+      purgedCount: input.archiveIds.length,
+      mode: input.mode,
+      purgedAt: '2026-12-05T02:10:00.000Z',
+      items: [
+        {
+          archiveId: ARCHIVE_ID,
+          entityType: 'problems',
+          recordId: RECORD_ID,
+          purgedAt: '2026-12-05T02:10:00.000Z'
+        }
+      ]
+    }),
     purgeExpiredTrashArchives: async () => ({
       purgedCount: 2,
+      skippedReferencedCount: 0,
       purgedAt: '2026-12-05T02:10:00.000Z'
     })
   }
@@ -153,6 +195,7 @@ function buildAuditTrashApp() {
     }),
     trashRouteController: createTrashController({
       service: fakeTrash,
+      purgeService: fakeTrashPurge,
       requireAuthMiddleware: testAuthMiddleware
     })
   })

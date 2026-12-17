@@ -53,6 +53,7 @@ describe('frontend pattern static rules', () => {
     const radix = "import * as Dialog from '@radix-ui/react-dialog'\nexport const d = Dialog"
     const directAxios = "import axios from 'axios'\nexport const get = () => axios.get('/a')"
     const rawFetch = 'export async function get() { return await fetch("/api/v1/chat") }'
+    const rawHr = 'export function Divider() { return <hr /> }'
     const clientPage = "'use client'\nexport default function Page() { return <div /> }"
     const clientLayout = "'use client'\nexport default function Layout() { return <div /> }"
     const clientServerLeak =
@@ -90,6 +91,7 @@ describe('frontend pattern static rules', () => {
     ).toHaveLength(1)
     expect(checkFrontendPatternRules('src/features/chat/api/chat.ts', directAxios)).toHaveLength(1)
     expect(checkFrontendPatternRules('src/features/chat/api/chat.ts', rawFetch)).toHaveLength(1)
+    expect(checkFrontendPatternRules('src/components/ui/sample.tsx', rawHr)).toHaveLength(1)
     expect(checkFrontendPatternRules('src/app/chat/page.tsx', clientPage)).toHaveLength(1)
     expect(checkFrontendPatternRules('src/app/chat/layout.tsx', clientLayout)).toHaveLength(1)
     expect(

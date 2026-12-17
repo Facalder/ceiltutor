@@ -1,6 +1,7 @@
 import 'server-only'
 import { ConflictError, ValidationError } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   BulkImportStudentsInput,
   BulkImportStudentsResultDto,
@@ -36,6 +37,7 @@ export function createUsersLifecycleService(customDeps?: Partial<UsersServiceDep
       await assertNotLastActiveAdmin(deps, target, actor.requestId)
 
       const now = deps.now()
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays, now)
       const result = await deps.runInTransaction(async (tx) => {
         await deps.credentialsRepository.revokeOpenSessionsForUser(
           target.id,
@@ -59,6 +61,7 @@ export function createUsersLifecycleService(customDeps?: Partial<UsersServiceDep
             actorId: actor.actorId,
             actorRole: actor.actorRole,
             reason: input.reason,
+            ...(expiresAt ? { expiresAt } : {}),
             requestId: actor.requestId ?? undefined
           },
           tx

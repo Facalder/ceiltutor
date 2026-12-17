@@ -2,6 +2,7 @@ import 'server-only'
 import { ConflictError, ForbiddenError, isUniqueConstraintError } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   AdminConsentProtocolDto,
   ConsentArchiveResultDto,
@@ -218,6 +219,7 @@ export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
         )
       }
 
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays)
       const archived = await deps.runInTransaction(
         async (tx) =>
           await deps.repository.softDeleteProtocol(
@@ -226,6 +228,7 @@ export function createConsentService(customDeps?: Partial<ConsentServiceDeps>) {
               actorId: actor.actorId,
               actorRole: actor.actorRole,
               reason: input.reason,
+              ...(expiresAt ? { expiresAt } : {}),
               requestId: actor.requestId ?? undefined
             },
             tx

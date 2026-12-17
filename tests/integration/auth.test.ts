@@ -117,7 +117,8 @@ function buildMockAuthApp(loginRateLimitMax = 2) {
     logout: async () => ({
       payload: { loggedOut: true },
       setCookieHeaders: ['better-auth.session_token=; Max-Age=0; Path=/']
-    })
+    }),
+    changeOwnPassword: async () => ({ changed: true, revokedSessionsCount: 1 })
   }
 
   const fakeRequireAuth: MiddlewareHandler<AppEnv> = async (c, next) => {

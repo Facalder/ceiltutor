@@ -7,6 +7,7 @@ import {
 } from '@/server/api/errors'
 import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
+import { resolveArchiveExpiresAt } from '@/server/db/soft-delete'
 import type {
   CreateLabSessionInput,
   LabSessionArchiveResultDto,
@@ -233,6 +234,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
       assertRolePermission(actor.actorRole, 'lab_session:manage')
       const existing = await requireActiveLabSession(deps, labSessionId, actor.requestId)
       const now = deps.now()
+      const expiresAt = resolveArchiveExpiresAt(input.retentionDays, now)
 
       const archived = await deps.runInTransaction(async (tx) => {
         await deps.repository.revokeOpenAuthSessionsForLabSession(
@@ -249,6 +251,7 @@ export function createLabSessionsService(customDeps?: Partial<LabSessionsService
             actorId: actor.actorId,
             actorRole: actor.actorRole,
             reason: input.reason,
+            ...(expiresAt ? { expiresAt } : {}),
             requestId: actor.requestId ?? undefined
           },
           tx

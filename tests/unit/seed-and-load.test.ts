@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-import { buildRbacSeedCatalog } from '../../scripts/seed/seed-rbac'
+import type { DbTransaction } from '@/server/db'
+import { buildRbacSeedCatalog, seedRbacCatalog } from '../../scripts/seed/seed-rbac'
 import { parseSeedEnv } from '../../scripts/seed/seed-env'
 import { parseLoadConfig, runConcurrentBatch, summarizeLoadResults } from '../load/load-helpers'
 
@@ -23,6 +24,61 @@ describe('seed helpers and load runner utilities', () => {
     expect(catalog.roles).toHaveLength(3)
     expect(catalog.permissions.length).toBeGreaterThanOrEqual(28)
     expect(catalog.rolePermissionMap.admin.length).toBe(catalog.permissions.length)
+  })
+
+  it('syncs catalog idempotently and prunes obsolete role-permission pairs', async () => {
+    const catalog = buildRbacSeedCatalog()
+    const selectResults = [
+      catalog.roles.map((r, i) => ({
+        id: `role-${i + 1}`,
+        name: r.name,
+        displayName: i === 0 ? 'Outdated Name' : r.displayName,
+        description: r.description
+      })),
+      catalog.permissions.map((p, i) => ({
+        id: `perm-${i + 1}`,
+        code: p.code,
+        resource: p.resource,
+        action: p.action,
+        description: p.description
+      })),
+      [{ id: 'stale-pair-1', roleId: 'role-1', permissionId: 'perm-28' }]
+    ]
+    const updatedCalls: unknown[] = []
+    const deletedCalls: unknown[] = []
+    const insertedCalls: unknown[] = []
+
+    const fakeTx = {
+      insert: () => ({
+        values: (vals: unknown) => {
+          insertedCalls.push(vals)
+          return { onConflictDoNothing: async () => {} }
+        }
+      }),
+      select: () => ({
+        from: () => ({
+          where: async () => selectResults.shift() ?? []
+        })
+      }),
+      update: () => ({
+        set: (vals: unknown) => {
+          updatedCalls.push(vals)
+          return { where: async () => {} }
+        }
+      }),
+      delete: () => ({
+        where: async (cond: unknown) => {
+          deletedCalls.push(cond)
+        }
+      })
+    }
+
+    const summary = await seedRbacCatalog(fakeTx as unknown as DbTransaction, 'admin-1')
+    expect(summary.roleIds.size).toBe(3)
+    expect(summary.permissionCount).toBe(catalog.permissions.length)
+    expect(updatedCalls).toHaveLength(1)
+    expect(deletedCalls).toHaveLength(1)
+    expect(insertedCalls).toHaveLength(3)
   })
 
   it('parses load config and summarizes concurrent batch latencies accurately', async () => {

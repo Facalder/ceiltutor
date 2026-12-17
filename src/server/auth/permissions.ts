@@ -203,18 +203,18 @@ const ADMIN_PERMISSIONS: readonly RbacPermissionCode[] = RBAC_PERMISSION_DEFINIT
   (item) => item.code
 )
 
-const ROLE_PERMISSION_SETS: Record<UserRole, ReadonlySet<RbacPermissionCode>> = {
-  student: new Set(STUDENT_PERMISSIONS),
-  moderator: new Set(MODERATOR_PERMISSIONS),
-  admin: new Set(ADMIN_PERMISSIONS)
-}
+const ROLE_PERMISSION_MAP: ReadonlyMap<UserRole, ReadonlySet<RbacPermissionCode>> = new Map([
+  ['student', new Set(STUDENT_PERMISSIONS)],
+  ['moderator', new Set(MODERATOR_PERMISSIONS)],
+  ['admin', new Set(ADMIN_PERMISSIONS)]
+])
 
 export function getPermissionsForRole(role: UserRole): readonly RbacPermissionCode[] {
-  return Array.from(ROLE_PERMISSION_SETS[role])
+  return Array.from(ROLE_PERMISSION_MAP.get(role) ?? [])
 }
 
 export function hasRolePermission(role: UserRole, permission: RbacPermissionCode): boolean {
-  return ROLE_PERMISSION_SETS[role].has(permission)
+  return ROLE_PERMISSION_MAP.get(role)?.has(permission) ?? false
 }
 
 export function assertRolePermission(role: UserRole, permission: RbacPermissionCode): void {

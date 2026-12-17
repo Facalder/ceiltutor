@@ -10,6 +10,7 @@ import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import type { usersAdminOpsService } from '@/server/modules/users/users.admin-ops.service'
 import { createUsersController } from '@/server/modules/users/users.controller'
+import type { usersCredentialsService } from '@/server/modules/users/users.credentials.service'
 import type { usersLifecycleService } from '@/server/modules/users/users.lifecycle.service'
 import type { usersService } from '@/server/modules/users/users.service'
 import type { UserRole } from '@/shared/constants'
@@ -94,6 +95,7 @@ function buildUsersTestApp() {
     createdAt: '2026-12-04T13:00:00.000Z'
   }
 
+  const pageMeta = { page: 1, limit: 20, total: 1, totalPages: 1 }
   const fakeCoreService: typeof usersService = {
     listModeratorStudents: async () => ({
       items: [
@@ -108,18 +110,9 @@ function buildUsersTestApp() {
           lastSeenAt: null
         }
       ],
-      page: 1,
-      limit: 20,
-      total: 1,
-      totalPages: 1
+      ...pageMeta
     }),
-    listUsers: async () => ({
-      items: [sampleAdminUser],
-      page: 1,
-      limit: 20,
-      total: 1,
-      totalPages: 1
-    }),
+    listUsers: async () => ({ items: [sampleAdminUser], ...pageMeta }),
     getUserById: async () => sampleAdminUser,
     createUser: async (_actor, input) => ({
       ...sampleAdminUser,
@@ -131,30 +124,37 @@ function buildUsersTestApp() {
     updateUser: async (_actor, _id, input) => ({
       ...sampleAdminUser,
       name: input.name ?? sampleAdminUser.name
-    }),
+    })
+  }
+
+  const fakeCredentialsService: typeof usersCredentialsService = {
     resetStudentPin: async (_actor, userId, input) => ({
       userId,
       mode: input.newPin ? 'temporary_pin_set' : 'revoked_for_reactivation',
       revokedSessionsCount: input.revokeActiveSession ? 1 : 0
+    }),
+    resetStaffPassword: async (_a, userId) => ({
+      userId,
+      revokedSessionsCount: 1,
+      updatedAt: nowIso
+    }),
+    revokeUserSessions: async (_a, userId) => ({
+      userId,
+      revokedSessionsCount: 1,
+      revokedAt: nowIso
     })
   }
 
+  const nowIso = '2026-12-04T13:00:00.000Z'
   const fakeLifecycleService: typeof usersLifecycleService = {
     bulkImportStudents: async (_actor, input) => ({
       createdCount: input.students.length,
       userIds: input.students.map((_, idx) => `22222222-2222-4222-8222-22222222220${idx}`)
     }),
-    softDeleteUser: async (_actor, userId) => ({
-      userId,
-      archiveId: '33333333-3333-4333-8333-333333333333',
-      timestamp: '2026-12-04T13:00:00.000Z'
-    }),
-    restoreUser: async (_actor, userId) => ({
-      userId,
-      archiveId: '33333333-3333-4333-8333-333333333333',
-      timestamp: '2026-12-04T13:01:00.000Z'
-    })
+    softDeleteUser: async (_a, userId) => ({ userId, archiveId: ARCHIVE_ID, timestamp: nowIso }),
+    restoreUser: async (_a, userId) => ({ userId, archiveId: ARCHIVE_ID, timestamp: nowIso })
   }
+  const ARCHIVE_ID = '33333333-3333-4333-8333-333333333333'
   const fakeAdminOpsService: typeof usersAdminOpsService = {
     assignRole: async (_actor, _id, input) => ({ ...sampleAdminUser, role: input.role }),
     assignExperimentGroup: async (_actor, _id, input) => ({
@@ -183,6 +183,7 @@ function buildUsersTestApp() {
       service: fakeCoreService,
       adminOpsService: fakeAdminOpsService,
       lifecycleService: fakeLifecycleService,
+      credentialsService: fakeCredentialsService,
       requireAuthMiddleware: fakeAuthGuard
     })
   })

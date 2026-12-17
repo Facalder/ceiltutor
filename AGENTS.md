@@ -5,15 +5,19 @@ Proyek ini adalah **platform eksperimen terkendali** (bukan sekadar chatbot) unt
 ## Workflow Wajib Setiap Sesi
 
 1. Sebelum mulai coding, baca file terbaru di `logs/checkpoints/` (jika ada) untuk memahami konteks dan langkah terakhir.
-2. **Wajib Terapkan Skill `ponytail` & `security-audit` pada Setiap Pembuatan Kode:**
+2. **Terapkan Decision Gate (Code-Only vs Code-for-Design) sebelum mulai bekerja:**
+   - **Code-Only** (`src/server/**`, `src/shared/**`, `src/lib/**`, `src/features/*/api/**`, `src/features/*/hooks/**`, `src/features/*/types.ts`, skema DB/migrasi, `tests/**`, `scripts/**`): gunakan [AGENTS.md](file:///home/calderaly/Caldera/Project/Ceiltutor/v2/ceiltutor/AGENTS.md) + skill `ponytail` & `security-audit`. Tidak perlu membaca `DESIGN.md` atau skill desain.
+   - **Code-for-Design** (`src/app/**/*.css`, `src/app/**/layout.tsx`, `src/app/**/page.tsx`, `src/app/**/error.tsx`, `src/app/**/global-error.tsx`, `src/app/**/not-found.tsx`, `src/components/ui/**`, `src/features/*/components/**`, `stories/**`, `.ladle/**`): wajib membaca **[docs/design-spec.md](file:///home/calderaly/Caldera/Project/Ceiltutor/v2/ceiltutor/docs/design-spec.md)** (_single source of truth_ desain) dan **[docs/antislop-ai.md](file:///home/calderaly/Caldera/Project/Ceiltutor/v2/ceiltutor/docs/antislop-ai.md)** (_anti-AI-slop rules_) **bersama** [AGENTS.md](file:///home/calderaly/Caldera/Project/Ceiltutor/v2/ceiltutor/AGENTS.md), serta menerapkan skill `/tailwind-design-system`, `/design-taste-frontend`, `/web-design-guidelines`, `/apple-design`, `ponytail`, dan `security-audit`.
+   - **Hybrid (Full-Stack Fitur Frontend):** kerjakan dari dalam ke luar — selesaikan lapis kontrak/data (`shared/`, `api/`, `hooks/`, `types.ts`) dalam mode **Code-Only** terlebih dahulu, lalu bangun lapis UI (`components/`, `app/`, `stories/`) dalam mode **Code-for-Design**.
+3. **Wajib Terapkan Skill `ponytail` & `security-audit` pada Setiap Pembuatan Kode:**
    - **`ponytail` (`/home/calderaly/.agents/skills/ponytail/SKILL.md`):** Prioritaskan solusi paling sederhana, minimal, mudah dibaca/ditracing, YAGNI, tanpa abstraksi berlebihan maupun kode mati—dengan pengecualian eksplisit pemisahan file tipe terpusat (`<feature>.types.ts` / `types.ts`) demi keterbacaan dan kemudahan tracing.
    - **`security-audit` (`.agents/skills/security-audit/SKILL.md`):** Jalankan pemeriksaan keamanan berbasis trust-boundary (validasi input, RBAC, anti-TOCTOU/atomicity, redaction log, isolasi proxy/CSRF, dan strict blinding eksperimen) sebelum menyatakan perubahan selesai.
-3. Setelah selesai bekerja pada sebuah fitur/sesi, perbarui `logs/checkpoints/YYYY-MM-DD-<topik>.md` dengan format:
+4. Setelah selesai bekerja pada sebuah fitur/sesi, perbarui `logs/checkpoints/YYYY-MM-DD-<topik>.md` dengan format:
    - **Completed**
    - **In Progress**
    - **Blockers/Bugs**
    - **Next Immediate Step**
-4. Keputusan final yang berdampak pada arsitektur atau metodologi riset wajib dipromosikan dari `logs/` ke `docs/`.
+5. Keputusan final yang berdampak pada arsitektur, desain, atau metodologi riset wajib dipromosikan dari `logs/` ke `docs/`.
 
 ---
 
@@ -30,7 +34,7 @@ Proyek ini adalah **platform eksperimen terkendali** (bukan sekadar chatbot) unt
 - `src/features/` — Modul frontend berbasis domain (`components/`, `hooks/`, `api/`). UI menggunakan **Base UI** (`@base-ui/react`).
 - `src/shared/` — Kode bersama client & server (Zod schemas, types, constants).
 - `src/lib/` — Utilities (`axios.ts`, `query-client.ts`).
-- `docs/` — Dokumentasi resmi ter-track Git (`adr/`, `prompt-registry.md`, `experiment-protocol.md`, `ep-test-matrix.md`, `api-contract.md`, `testing-strategy.md`).
+- `docs/` — Dokumentasi resmi ter-track Git (`adr/`, `prompt-registry.md`, `experiment-protocol.md`, `ep-test-matrix.md`, `api-contract.md`, `testing-strategy.md`, `design-spec.md`, `antislop-ai.md`).
 - `logs/` — Working logs pribadi (**gitignored**).
 - `tests/` — `unit/` (Vitest), `integration/` (Vitest), `e2e/` (Playwright), `load/` (Bun concurrency scripts).
 
@@ -117,6 +121,15 @@ Proyek ini adalah **platform eksperimen terkendali** (bukan sekadar chatbot) unt
 - **Repository (`*.repository.ts`):** Murni interaksi DB Drizzle menggunakan `getDb()` atau parameter opsional `executor: DbExecutor = getDb()` (`src/server/db/index.ts`), dengan kewajiban `measureDbQuery`/`runHeavyDbQuery`, `.limit(...)` + `buildCursorPage`/`buildOffsetPage`, zero N+1, dan filter `isNull(table.deletedAt)` secara default pada tabel mutable. **Dilarang** mengimpor `hono`, `@/server/api/*`, `@/server/llm/*`, `@/server/policy/*`, `*.service`, `*.controller`, maupun repository modul lain.
 - **Kontrak DTO & Single HTTP Client (`src/shared/` + `apiClient`):** Kontrak request/response lintas client–server wajib didefinisikan di `src/shared/` (termasuk proyeksi minimal _Strict Blinding_ mahasiswa). Frontend (`src/features/*/api/*.ts`) wajib mengonsumsi API melalui `apiClient` (`src/lib/axios.ts`) + TanStack Query, **dilarang** memakai Hono `hc` (`hono/client`).
 - **Penegakan Statis (`check:rules`):** Batas import antar-layer backend & frontend, aturan pemisahan file tipe terdedikasi (`*.types.ts`/`types.ts`), larangan cross-module repo, larangan `hono/client`/`@radix-ui/*`/`fetch`/`useFetch`/`c.req.json()`, `extractRequestActor`, `requirePermission` langsung, `insertAuditLog`, isolasi `Pool`/`@google/genai`, larangan `'use server'` & akses `process.env` langsung, `import 'server-only'`, _zero comments_, max kedalaman `if` (`<= 4`), dan batas 300 LOC diverifikasi otomatis oleh `scripts/check-code-rules.ts` (`backend-pattern-rules.ts`, `frontend-pattern-rules.ts`, `complexity-rules.ts`).
+
+## Rule 8: Design System, Anti-Slop AI, & CSS Architecture (`docs/design-spec.md` & `docs/antislop-ai.md`)
+
+- **Single Source of Truth Desain & Anti-Slop:** Seluruh aturan visual, riset UX per persona, hierarki tipografi, palet warna OKLCH, arsitektur breakpoint (_mobile-first_, tablet, laptop, wide screen), sistem gerak/material, aksesibilitas, dan komposisi UI diatur di **[docs/design-spec.md](file:///home/calderaly/Caldera/Project/Ceiltutor/v2/ceiltutor/docs/design-spec.md)**, disertai aturan pencegahan pola generik AI (20 tanda AI slop & anti-_pile-up_) di **[docs/antislop-ai.md](file:///home/calderaly/Caldera/Project/Ceiltutor/v2/ceiltutor/docs/antislop-ai.md)**.
+- **Pemisahan File CSS Tailwind v4 (`src/app/css/`):**
+  - `src/app/css/color.css`: seluruh definisi warna semantik `:root`, `.dark`, `@media (prefers-contrast: more)`, dan `@theme inline` (`--color-*`) menggunakan palet Tailwind `blue-*` dan `neutral-*`.
+  - `src/app/css/typography.css`: definisi `--font-*`, `--tracking-*`, serta `@utility` tipografi (`type-*`, `prose-measure`).
+  - `src/app/css/globals.css`: entry CSS tunggal yang mengimpor `tailwindcss`, `tw-animate-css`, `shadcn/tailwind.css`, `./color.css`, dan `./typography.css`, serta menampung radius, animasi, dan `@utility` berulang untuk seluruh halaman, layout, komponen, dan preview Ladle (`.ladle/components.tsx`).
+- **Tailwind-Only & Komponen Base UI:** Seluruh gaya wajib memakai utility Tailwind v4 / token semantik dari `docs/design-spec.md` (dilarang hardcode warna mentah, `space-x-*`/`space-y-*`, tag `<hr>`, atau stylesheet ad-hoc di luar 3 file CSS di atas; pisahkan konten dengan whitespace, kontras permukaan, tipografi, borderless card, atau zebra striping kecuali pada menu dropdown sempit, footer, dan ruang padat data). Komponen `shadcn` (`base-nova`) dan custom di `src/components/ui/**` wajib memakai `@base-ui/react`, bebas komentar, `<= 300` LOC, serta diverifikasi lewat `bun run ui:build` (Ladle).
 
 <!-- BEGIN:nextjs-agent-rules -->
 
