@@ -1,18 +1,6 @@
 import 'server-only'
-import type {
-  BlindRatingLabel,
-  ConsensusStatus,
-  ProgrammingLanguage,
-  UserRole
-} from '@/shared/constants'
-
-export interface RatingsActorContext {
-  actorId: string
-  actorRole: UserRole
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+import type { blindRatings, turnConsensusRatings } from '@/server/db/schema'
+import type { ProgrammingLanguage } from '@/shared/constants'
 
 export interface RatingQueueTurnRow {
   turnId: string
@@ -28,22 +16,12 @@ export interface RatingQueueTurnRow {
   createdAt: Date
 }
 
-export interface BlindRatingRow {
-  id: string
-  turnId: string
-  raterId: string
-  raterAlias: string
-  label: BlindRatingLabel
-  notes: string | null
-  ratedDurationMs: number | null
-  createdAt: Date
-}
+export type BlindRatingRow = Pick<
+  typeof blindRatings.$inferSelect,
+  'id' | 'turnId' | 'raterId' | 'raterAlias' | 'label' | 'notes' | 'ratedDurationMs' | 'createdAt'
+>
 
-export interface TurnConsensusRow {
-  id: string
-  turnId: string
-  finalLabel: BlindRatingLabel
-  agreementStatus: ConsensusStatus
-  resolutionNotes: string | null
-  resolvedAt: Date
-}
+export type TurnConsensusRow = Pick<
+  typeof turnConsensusRatings.$inferSelect,
+  'id' | 'turnId' | 'finalLabel' | 'agreementStatus' | 'resolutionNotes' | 'resolvedAt'
+>

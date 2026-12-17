@@ -6,7 +6,6 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createAuditLogsController } from '@/server/modules/audit-logs/audit-logs.controller'
@@ -150,13 +149,11 @@ function buildAuditTrashApp() {
     enableSessionResolution: false,
     auditLogsRouteController: createAuditLogsController({
       service: fakeAuditLogs,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     }),
     trashRouteController: createTrashController({
       service: fakeTrash,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     })
   })
 }

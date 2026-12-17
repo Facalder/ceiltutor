@@ -3,15 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
+import { createConsentStudentService } from '@/server/modules/consent/consent.student.service'
+import type { ProblemRowRecord } from '@/server/modules/problems/problems.types'
 import { createProblemsService } from '@/server/modules/problems/problems.service'
-import type {
-  ProblemActorContext,
-  ProblemAuditLogInput,
-  ProblemRowRecord
-} from '@/server/modules/problems/problems.types'
 import { createProblemSchema } from '@/shared/problems'
 
-function makeActor(role: ProblemActorContext['actorRole']): ProblemActorContext {
+function makeActor(role: RequestActorContext['actorRole']): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -24,7 +22,7 @@ function makeActor(role: ProblemActorContext['actorRole']): ProblemActorContext 
 
 function createFakeProblemsEnv() {
   const store = new Map<string, ProblemRowRecord>()
-  const audits: ProblemAuditLogInput[] = []
+  const audits: Array<{ action: string }> = []
   let seq = 1
   const now = new Date('2026-12-05T00:00:00.000Z')
   let studentGroup: 'treatment' | 'control' | 'pilot' | null = 'treatment'
@@ -89,25 +87,70 @@ function createFakeProblemsEnv() {
       const existing = store.get(recordId)
       if (existing) store.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: '99999999-9999-4999-8999-999999999999', deletedAt: now }
-    }),
-    insertProblemAuditLog: vi.fn(async (input: ProblemAuditLogInput) => {
-      audits.push(input)
     })
   }
 
-  const consentRepository = {
-    findStudentExperimentGroup: vi.fn(async () => ({ experimentGroup: studentGroup })),
-    findConsentProtocolById: vi.fn(async (id: string) =>
-      activeProtocol && activeProtocol.id === id ? activeProtocol : null
+  const consentProtocolRepo = {
+    findProtocolById: vi.fn(async (id: string) =>
+      activeProtocol && activeProtocol.id === id
+        ? {
+            ...activeProtocol,
+            title: 'Consent',
+            contentMarkdown: 'Agree?',
+            isActive: true,
+            isFrozen: false,
+            frozenAt: null,
+            deletedAt: null,
+            createdAt: now,
+            updatedAt: now
+          }
+        : null
     ),
-    findActiveConsentProtocol: vi.fn(async () => activeProtocol),
-    hasAcceptedConsentRecord: vi.fn(async () => consentAccepted)
+    findActiveDefaultProtocol: vi.fn(async () =>
+      activeProtocol
+        ? {
+            ...activeProtocol,
+            title: 'Consent',
+            contentMarkdown: 'Agree?',
+            isActive: true,
+            isFrozen: false,
+            frozenAt: null,
+            deletedAt: null,
+            createdAt: now,
+            updatedAt: now
+          }
+        : null
+    )
   }
+  const consentRecordsRepo = {
+    findUserExperimentGroup: vi.fn(async () => studentGroup),
+    findConsentRecordByUserAndVersion: vi.fn(async () =>
+      consentAccepted
+        ? {
+            id: 'rec-1',
+            userId: '11111111-1111-4111-8111-111111111111',
+            consentProtocolId: activeProtocol?.id ?? null,
+            protocolVersion: activeProtocol?.version ?? 'v1.0.0',
+            experimentGroupSnapshot: studentGroup ?? 'treatment',
+            accepted: true,
+            consentedAt: now
+          }
+        : null
+    )
+  }
+  const consentStudent = createConsentStudentService({
+    repository: consentProtocolRepo as never,
+    recordsRepository: consentRecordsRepo as never,
+    resolveEffectiveConsentProtocolId: vi.fn(async () => boundProtocolId)
+  })
 
   const service = createProblemsService({
     repository: repository as never,
-    consentRepository: consentRepository as never,
-    resolveEffectiveConsentProtocolId: vi.fn(async () => boundProtocolId),
+    recordAuditLog: vi.fn(async (_actor, entry) => {
+      audits.push({ action: entry.action })
+    }),
+    assertStudentHasAcceptedConsent: (params) =>
+      consentStudent.assertStudentHasAcceptedConsent(params),
     runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
     now: () => now,
     clampLimit: (limit?: number) => Math.min(limit ?? 20, 100)
@@ -241,7 +284,7 @@ describe('problems module service, freeze lock, and consent/blinding gates', () 
 
     env.setActiveProtocol(null)
     await expect(env.service.listStudentProblems(student, { page: 1 })).rejects.toThrow(
-      ForbiddenError
+      NotFoundError
     )
 
     env.setActiveProtocol({ id: '77777777-7777-4777-8777-777777777777', version: 'v1.0.0' })

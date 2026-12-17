@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import {
   bumpVersionedCacheToken,
   CACHE_VERSION_KEYS,
@@ -9,6 +9,7 @@ import {
   type VersionedCacheOps
 } from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import type { CursorPageResult } from '@/server/db/pagination'
 import { clampPageLimit, decodeTimestampIdCursor } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
@@ -23,11 +24,12 @@ import type {
 import { ratingsConsensusRepository } from './ratings.consensus.repository'
 import { computeCohensKappaFromPairs, toRaterEntryDto } from './ratings.helpers'
 import { ratingsRepository } from './ratings.repository'
-import type { BlindRatingRow, RatingsActorContext } from './ratings.types'
+import type { BlindRatingRow } from './ratings.types'
 
 export interface RatingsConsensusServiceDeps {
   repository: typeof ratingsRepository
   consensusRepository: typeof ratingsConsensusRepository
+  recordAuditLog: typeof insertAuditLog
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
@@ -39,6 +41,7 @@ function getDefaultConsensusDeps(): RatingsConsensusServiceDeps {
   return {
     repository: ratingsRepository,
     consensusRepository: ratingsConsensusRepository,
+    recordAuditLog: insertAuditLog,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
@@ -55,7 +58,7 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
 
   return {
     async listConflicts(
-      actor: RatingsActorContext,
+      actor: RequestActorContext,
       query: ListRatingConflictsQuery
     ): Promise<CursorPageResult<RatingConsensusConflictItemDto>> {
       assertRolePermission(actor.actorRole, 'rating:resolve_consensus')
@@ -65,7 +68,6 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
       const turns = await deps.repository.listBlindTurnsCursor(
         {
           limit,
-          raterId: actor.actorId,
           cursorCreatedAt: cursor.timestamp,
           cursorId: cursor.id
         },
@@ -139,7 +141,7 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
     },
 
     async resolveConsensus(
-      actor: RatingsActorContext,
+      actor: RequestActorContext,
       blindCode: string,
       input: ResolveRatingConsensusInput
     ): Promise<TurnConsensusResultDto> {
@@ -183,10 +185,9 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
             tx,
             actor.requestId ?? undefined
           )
-          await deps.consensusRepository.insertAuditLog(
+          await deps.recordAuditLog(
+            actor,
             {
-              actorId: actor.actorId,
-              actorRole: actor.actorRole,
               action: 'turn_consensus_ratings.resolved',
               entityType: 'turn_consensus_ratings',
               entityId: inserted.id,
@@ -196,10 +197,7 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
                 finalLabel: inserted.finalLabel,
                 agreementStatus: inserted.agreementStatus
               },
-              reason: input.resolutionNotes ?? null,
-              requestId: actor.requestId,
-              ipAddress: actor.ipAddress,
-              userAgent: actor.userAgent
+              reason: input.resolutionNotes ?? null
             },
             tx
           )
@@ -223,7 +221,7 @@ export function createRatingsConsensusService(customDeps?: Partial<RatingsConsen
       }
     },
 
-    async computeCohensKappa(actor: RatingsActorContext): Promise<CohensKappaResultDto> {
+    async computeCohensKappa(actor: RequestActorContext): Promise<CohensKappaResultDto> {
       assertRolePermission(actor.actorRole, 'rating:resolve_consensus')
       const cached = await readThroughVersionedCache<CohensKappaResultDto>({
         versionKey: CACHE_VERSION_KEYS.ratingsKappa,

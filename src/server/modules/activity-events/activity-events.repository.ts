@@ -4,28 +4,11 @@ import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { activityEvents, tutorSessions } from '@/server/db/schema'
 import type { ActivityEventType } from '@/shared/constants'
-
-export interface InsertActivityEventInput {
-  userId: string | null
-  sessionId: string | null
-  eventType: ActivityEventType
-  metadata: Record<string, unknown> | null
-  requestId: string | null
-  occurredAt: Date
-}
-
-export interface ActivityEventRowRecord {
-  id: string
-  eventType: ActivityEventType
-  sessionId: string | null
-  occurredAt: Date
-}
-
-export interface ActivityEventDetailRow extends ActivityEventRowRecord {
-  userId: string | null
-  metadata: Record<string, unknown> | null
-  requestId: string | null
-}
+import type {
+  ActivityEventDetailRow,
+  ActivityEventRowRecord,
+  InsertActivityEventInput
+} from './activity-events.types'
 
 export const activityEventsRepository = {
   async findOwnedTutorSessionId(

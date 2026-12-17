@@ -1,9 +1,8 @@
 import 'server-only'
 import { and, asc, eq, gt, inArray, isNull, or, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
-import { measureDbQuery, runHeavyDbQuery } from '@/server/db/query-guard'
+import { runHeavyDbQuery } from '@/server/db/query-guard'
 import {
-  auditLogs,
   blindRatings,
   chatTurns,
   problems,
@@ -11,9 +10,39 @@ import {
   tutorSessions,
   user
 } from '@/server/db/schema'
-import type { ExperimentGroup, UserRole } from '@/shared/constants'
-import { collectBatchedCursorByIds, fetchRq2DatasetRows } from './exports.rq2.repository'
+import type { ExperimentGroup } from '@/shared/constants'
 import type { RawRq1ConsensusRow, RawRq1RatingRow, RawRq1TurnRow } from './exports.types'
+
+export async function collectBatchedCursorByIds<T extends { cursorRowId: string }>(
+  ids: readonly string[],
+  batchSize: number,
+  signal: AbortSignal,
+  fetcher: (chunk: readonly string[], afterId?: string) => Promise<T[]>
+): Promise<T[]> {
+  const results: T[] = []
+  for (let i = 0; i < ids.length; i += batchSize) {
+    if (signal.aborted) {
+      break
+    }
+    const chunk = ids.slice(i, i + batchSize)
+    if (chunk.length === 0) {
+      continue
+    }
+    let afterId: string | undefined
+    while (!signal.aborted) {
+      const page = await fetcher(chunk, afterId)
+      if (page.length === 0) {
+        break
+      }
+      results.push(...page)
+      if (page.length < batchSize) {
+        break
+      }
+      afterId = page[page.length - 1]!.cursorRowId
+    }
+  }
+  return results
+}
 
 export const exportsRepository = {
   async fetchRq1Dataset(
@@ -149,41 +178,6 @@ export const exportsRepository = {
         return { turns, ratings, consensus }
       },
       { requestId }
-    )
-  },
-
-  fetchRq2Dataset: fetchRq2DatasetRows,
-
-  async insertAuditLog(
-    params: {
-      actorId: string
-      actorRole: UserRole
-      action: string
-      entityType: string
-      afterState: Record<string, unknown>
-      requestId: string | null
-      ipAddress: string | null
-      userAgent: string | null
-    },
-    executor: DbExecutor = getDb()
-  ): Promise<void> {
-    await measureDbQuery(
-      'exports.insertAuditLog',
-      () =>
-        executor.insert(auditLogs).values({
-          actorId: params.actorId,
-          actorRole: params.actorRole,
-          action: params.action,
-          entityType: params.entityType,
-          entityId: null,
-          beforeState: null,
-          afterState: params.afterState,
-          reason: null,
-          requestId: params.requestId,
-          ipAddress: params.ipAddress,
-          userAgent: params.userAgent
-        }),
-      { requestId: params.requestId ?? undefined }
     )
   }
 }

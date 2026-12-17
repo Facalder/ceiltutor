@@ -8,19 +8,20 @@ import {
   type VersionedCacheOps
 } from '@/server/cache/versioned'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import { clampPageLimit } from '@/server/db/pagination'
 import { activityEventsService } from '@/server/modules/activity-events/activity-events.service'
 import { configsBindingsService } from '@/server/modules/configs/configs.bindings.service'
-import type { StudentConsentProtocolDto } from '@/shared/consent'
+import type { AdminConsentProtocolDto, StudentConsentProtocolDto } from '@/shared/consent'
 import type { ActivityEventType, ExperimentGroup } from '@/shared/constants'
-import { toStudentConsentProtocolDto } from './consent.mapper'
 import { consentRecordsRepository } from './consent.records.repository'
 import { consentRepository } from './consent.repository'
-import type { ConsentActorContext, ConsentProtocolRowRecord } from './consent.types'
+import type { ConsentProtocolRowRecord } from './consent.types'
 
 export interface ConsentServiceDeps {
   repository: typeof consentRepository
   recordsRepository: typeof consentRecordsRepository
+  recordAuditLog: typeof insertAuditLog
   resolveEffectiveConsentProtocolId: (context: {
     labSessionId: string | null
     condition: ExperimentGroup
@@ -41,6 +42,29 @@ export interface ConsentServiceDeps {
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
   cacheOps?: VersionedCacheOps
+}
+
+export function toStudentConsentProtocolDto(
+  row: ConsentProtocolRowRecord
+): StudentConsentProtocolDto {
+  return {
+    id: row.id,
+    version: row.version,
+    title: row.title,
+    contentMarkdown: row.contentMarkdown
+  }
+}
+
+export function toAdminConsentProtocolDto(row: ConsentProtocolRowRecord): AdminConsentProtocolDto {
+  return {
+    ...toStudentConsentProtocolDto(row),
+    isActive: row.isActive,
+    isFrozen: row.isFrozen,
+    frozenAt: row.frozenAt?.toISOString() ?? null,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
+  }
 }
 
 async function defaultResolveEffectiveConsentProtocolId(context: {
@@ -69,6 +93,7 @@ export function getDefaultConsentServiceDeps(): ConsentServiceDeps {
   return {
     repository: consentRepository,
     recordsRepository: consentRecordsRepository,
+    recordAuditLog: insertAuditLog,
     resolveEffectiveConsentProtocolId: defaultResolveEffectiveConsentProtocolId,
     recordActivityEvent: (params, executor) =>
       activityEventsService.recordSystemActivityEvent(params, executor),
@@ -159,34 +184,4 @@ export async function resolveStudentEffectiveConsentContext(
   }
 
   return { experimentGroup, protocol }
-}
-
-export async function recordConsentAudit(
-  deps: ConsentServiceDeps,
-  tx: DbTransaction,
-  actor: ConsentActorContext,
-  details: {
-    action: string
-    entityId: string
-    beforeState: Record<string, unknown> | null
-    afterState: Record<string, unknown> | null
-    reason?: string | null
-  }
-): Promise<void> {
-  await deps.repository.insertConsentAuditLog(
-    {
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
-      action: details.action,
-      entityId: details.entityId,
-      beforeState: details.beforeState,
-      afterState: details.afterState,
-      reason: details.reason ?? null,
-      requestId: actor.requestId,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent
-    },
-    tx,
-    actor.requestId ?? undefined
-  )
 }

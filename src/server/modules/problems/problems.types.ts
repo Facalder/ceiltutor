@@ -1,91 +1,56 @@
 import 'server-only'
-import type { ExperimentGroup, ProgrammingLanguage, UserRole } from '@/shared/constants'
-import type { ProblemTestCaseDto } from '@/shared/problems'
+import type { problems } from '@/server/db/schema'
+import type { ProgrammingLanguage } from '@/shared/constants'
 
-export interface ProblemActorContext {
-  actorId: string
-  actorRole: UserRole
-  labSessionId: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type ProblemRowRecord = Omit<
+  typeof problems.$inferSelect,
+  'createdBy' | 'updatedBy' | 'deletedBy' | 'restoredAt' | 'restoredBy'
+>
 
-export interface ProblemRowRecord {
-  id: string
-  code: string
-  version: string
-  title: string
-  language: ProgrammingLanguage
-  meetingNumber: number
-  topic: string
-  bugCategory: string
-  description: string
-  starterCode: string
-  testCases: ProblemTestCaseDto[]
-  referenceFaultLocation: string
-  referenceSolution: string
-  isActive: boolean
-  isFrozen: boolean
-  frozenAt: Date | null
-  deletedAt: Date | null
-  createdAt: Date
-  updatedAt: Date
-}
-
-export interface InsertProblemRowInput {
-  code: string
-  version: string
-  title: string
-  language: ProgrammingLanguage
-  meetingNumber: number
-  topic: string
-  bugCategory: string
-  description: string
-  starterCode: string
-  testCases: ProblemTestCaseDto[]
-  referenceFaultLocation: string
-  referenceSolution: string
-  isActive: boolean
+export type InsertProblemRowInput = Omit<
+  typeof problems.$inferInsert,
+  | 'id'
+  | 'isFrozen'
+  | 'frozenAt'
+  | 'deletedAt'
+  | 'deletedBy'
+  | 'restoredAt'
+  | 'restoredBy'
+  | 'createdAt'
+  | 'updatedAt'
+> & {
   createdBy: string
   updatedBy: string
 }
 
-export interface UpdateProblemRowInput {
-  code?: string
-  version?: string
-  title?: string
-  language?: ProgrammingLanguage
-  meetingNumber?: number
-  topic?: string
-  bugCategory?: string
-  description?: string
-  starterCode?: string
-  testCases?: ProblemTestCaseDto[]
-  referenceFaultLocation?: string
-  referenceSolution?: string
-  isActive?: boolean
+export type UpdateProblemRowInput = Partial<
+  Omit<InsertProblemRowInput, 'createdBy' | 'updatedBy'>
+> & {
   updatedBy: string
 }
 
-export interface ProblemAuditLogInput {
-  actorId: string
-  actorRole: UserRole
-  action: string
-  entityId: string
-  beforeState: Record<string, unknown> | null
-  afterState: Record<string, unknown> | null
-  reason: string | null
-  requestId: string | null
-  ipAddress: string | null
-  userAgent: string | null
-}
+export type StudentProblemSource = Pick<
+  ProblemRowRecord,
+  | 'id'
+  | 'code'
+  | 'version'
+  | 'title'
+  | 'language'
+  | 'meetingNumber'
+  | 'topic'
+  | 'bugCategory'
+  | 'description'
+  | 'starterCode'
+  | 'testCases'
+>
 
-export interface ProblemConsentProtocolSummary {
-  id: string
-  version: string
-}
-
-export interface StudentConsentCandidate {
-  experimentGroup: ExperimentGroup | null
+export interface ListProblemsFilter {
+  page: number
+  limit: number
+  search?: string
+  language?: ProgrammingLanguage
+  meetingNumber?: number
+  isActive?: boolean
+  isFrozen?: boolean
+  includeDeleted?: boolean
 }

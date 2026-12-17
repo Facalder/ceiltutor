@@ -1,5 +1,6 @@
 import 'server-only'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
+import { insertAuditLog } from '@/server/db/audit'
 import { getEnv } from '@/server/env'
 import type {
   ExportRq1Query,
@@ -15,10 +16,13 @@ import {
   formatRq2RowsAsCsv
 } from './exports.csv'
 import { exportsRepository } from './exports.repository'
-import type { ExportsActorContext, RawRq1RatingRow, RawRq2ItemScoreRow } from './exports.types'
+import { exportsRq2Repository } from './exports.rq2.repository'
+import type { RawRq1RatingRow, RawRq2ItemScoreRow } from './exports.types'
 
 export interface ExportsServiceDeps {
   repository: typeof exportsRepository
+  rq2Repository: typeof exportsRq2Repository
+  recordAuditLog: typeof insertAuditLog
   now: () => Date
   getBatchSize: () => number
   getPseudonymSecret: () => string
@@ -27,6 +31,8 @@ export interface ExportsServiceDeps {
 function getDefaultDeps(): ExportsServiceDeps {
   return {
     repository: exportsRepository,
+    rq2Repository: exportsRq2Repository,
+    recordAuditLog: insertAuditLog,
     now: () => new Date(),
     getBatchSize: () => getEnv().DB_MAX_PAGE_LIMIT,
     getPseudonymSecret: () => getEnv().BETTER_AUTH_SECRET
@@ -45,6 +51,46 @@ function computeConstructMean(
   return Math.round((sum / matching.length) * 10000) / 10000
 }
 
+async function finalizeExport<TRow>(params: {
+  deps: ExportsServiceDeps
+  actor: RequestActorContext
+  action: string
+  entityType: string
+  format: 'json' | 'csv'
+  includeExcluded?: boolean
+  rows: TRow[]
+  toCsv: (rows: TRow[]) => string
+}): Promise<
+  | {
+      format: 'json'
+      payload: {
+        totalRows: number
+        excludedFiltered: boolean
+        exportedAt: string
+        rows: TRow[]
+      }
+    }
+  | { format: 'csv'; csv: string }
+> {
+  await params.deps.recordAuditLog(params.actor, {
+    action: params.action,
+    entityType: params.entityType,
+    afterState: { format: params.format, totalRows: params.rows.length }
+  })
+  if (params.format === 'csv') {
+    return { format: 'csv', csv: params.toCsv(params.rows) }
+  }
+  return {
+    format: 'json',
+    payload: {
+      totalRows: params.rows.length,
+      excludedFiltered: !params.includeExcluded,
+      exportedAt: params.deps.now().toISOString(),
+      rows: params.rows
+    }
+  }
+}
+
 export function createExportsService(customDeps?: Partial<ExportsServiceDeps>) {
   const deps: ExportsServiceDeps = {
     ...getDefaultDeps(),
@@ -53,7 +99,7 @@ export function createExportsService(customDeps?: Partial<ExportsServiceDeps>) {
 
   return {
     async exportRq1Blind(
-      actor: ExportsActorContext,
+      actor: RequestActorContext,
       query: ExportRq1Query
     ): Promise<{ format: 'json'; payload: ExportRq1ResultDto } | { format: 'csv'; csv: string }> {
       assertRolePermission(actor.actorRole, 'export:rq1_blind')
@@ -108,37 +154,24 @@ export function createExportsService(customDeps?: Partial<ExportsServiceDeps>) {
         }
       })
 
-      await deps.repository.insertAuditLog({
-        actorId: actor.actorId,
-        actorRole: actor.actorRole,
+      return await finalizeExport({
+        deps,
+        actor,
         action: 'exports.rq1_blind',
         entityType: 'chat_turns',
-        afterState: { format: query.format, totalRows: rows.length },
-        requestId: actor.requestId,
-        ipAddress: actor.ipAddress,
-        userAgent: actor.userAgent
+        format: query.format,
+        includeExcluded: query.includeExcluded,
+        rows,
+        toCsv: formatRq1RowsAsCsv
       })
-
-      if (query.format === 'csv') {
-        return { format: 'csv', csv: formatRq1RowsAsCsv(rows) }
-      }
-      return {
-        format: 'json',
-        payload: {
-          totalRows: rows.length,
-          excludedFiltered: !query.includeExcluded,
-          exportedAt: deps.now().toISOString(),
-          rows
-        }
-      }
     },
 
     async exportRq2Tam(
-      actor: ExportsActorContext,
+      actor: RequestActorContext,
       query: ExportRq2Query
     ): Promise<{ format: 'json'; payload: ExportRq2ResultDto } | { format: 'csv'; csv: string }> {
       assertRolePermission(actor.actorRole, 'export:rq2_tam')
-      const dataset = await deps.repository.fetchRq2Dataset(
+      const dataset = await deps.rq2Repository.fetchRq2Dataset(
         {
           batchSize: deps.getBatchSize(),
           instrumentId: query.instrumentId,
@@ -176,29 +209,16 @@ export function createExportsService(customDeps?: Partial<ExportsServiceDeps>) {
         }
       })
 
-      await deps.repository.insertAuditLog({
-        actorId: actor.actorId,
-        actorRole: actor.actorRole,
+      return await finalizeExport({
+        deps,
+        actor,
         action: 'exports.rq2_tam',
         entityType: 'tam_responses',
-        afterState: { format: query.format, totalRows: rows.length },
-        requestId: actor.requestId,
-        ipAddress: actor.ipAddress,
-        userAgent: actor.userAgent
+        format: query.format,
+        includeExcluded: query.includeExcluded,
+        rows,
+        toCsv: formatRq2RowsAsCsv
       })
-
-      if (query.format === 'csv') {
-        return { format: 'csv', csv: formatRq2RowsAsCsv(rows) }
-      }
-      return {
-        format: 'json',
-        payload: {
-          totalRows: rows.length,
-          excludedFiltered: !query.includeExcluded,
-          exportedAt: deps.now().toISOString(),
-          rows
-        }
-      }
     }
   }
 }

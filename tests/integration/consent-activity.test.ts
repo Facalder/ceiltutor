@@ -6,7 +6,6 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createActivityEventsController } from '@/server/modules/activity-events/activity-events.controller'
@@ -170,13 +169,11 @@ function buildTestApp() {
     consentRouteController: createConsentController({
       service: fakeAdminConsent,
       studentService: fakeStudentConsent,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     }),
     activityEventsRouteController: createActivityEventsController({
       service: fakeActivityService,
-      requireAuthMiddleware: testAuthMiddleware,
-      requirePermissionMiddleware: requirePermission
+      requireAuthMiddleware: testAuthMiddleware
     })
   })
 }

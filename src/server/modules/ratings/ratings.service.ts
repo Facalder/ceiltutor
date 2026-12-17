@@ -1,13 +1,12 @@
 import 'server-only'
 import { ConflictError, isUniqueConstraintError, NotFoundError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import {
   bumpVersionedCacheToken,
   CACHE_VERSION_KEYS,
   defaultVersionedCacheOps,
   type VersionedCacheOps
 } from '@/server/cache/versioned'
-import { type DbTransaction, getDb } from '@/server/db'
 import {
   clampPageLimit,
   type CursorPageResult,
@@ -22,13 +21,11 @@ import type {
 } from '@/shared/ratings'
 import { deriveRaterAlias, toBlindQueueItemDto } from './ratings.helpers'
 import { ratingsRepository } from './ratings.repository'
-import type { BlindRatingRow, RatingsActorContext } from './ratings.types'
+import type { BlindRatingRow } from './ratings.types'
 
 export interface RatingsServiceDeps {
   repository: typeof ratingsRepository
-  runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   clampLimit: (requestedLimit?: number) => number
-  getMaxPageLimit: () => number
   getPseudonymSecret: () => string
   cacheOps?: VersionedCacheOps
 }
@@ -36,9 +33,7 @@ export interface RatingsServiceDeps {
 function getDefaultDeps(): RatingsServiceDeps {
   return {
     repository: ratingsRepository,
-    runInTransaction: (fn) => getDb().transaction(fn),
     clampLimit: clampPageLimit,
-    getMaxPageLimit: () => getEnv().DB_MAX_PAGE_LIMIT,
     getPseudonymSecret: () => getEnv().BETTER_AUTH_SECRET,
     cacheOps: defaultVersionedCacheOps
   }
@@ -52,7 +47,7 @@ export function createRatingsService(customDeps?: Partial<RatingsServiceDeps>) {
 
   return {
     async listBlindQueue(
-      actor: RatingsActorContext,
+      actor: RequestActorContext,
       query: ListRatingQueueQuery
     ): Promise<CursorPageResult<BlindRatingQueueItemDto>> {
       assertRolePermission(actor.actorRole, 'rating:submit')
@@ -101,7 +96,7 @@ export function createRatingsService(customDeps?: Partial<RatingsServiceDeps>) {
     },
 
     async submitBlindRating(
-      actor: RatingsActorContext,
+      actor: RequestActorContext,
       input: SubmitBlindRatingInput
     ): Promise<BlindRatingSubmittedDto> {
       assertRolePermission(actor.actorRole, 'rating:submit')
@@ -116,20 +111,18 @@ export function createRatingsService(customDeps?: Partial<RatingsServiceDeps>) {
 
       const raterAlias = deriveRaterAlias(actor.actorId, deps.getPseudonymSecret())
       try {
-        const created = await deps.runInTransaction(async (tx) => {
-          return await deps.repository.insertBlindRating(
-            {
-              turnId: turn.turnId,
-              raterId: actor.actorId,
-              raterAlias,
-              label: input.label,
-              notes: input.notes ?? null,
-              ratedDurationMs: input.ratedDurationMs ?? null
-            },
-            tx,
-            actor.requestId ?? undefined
-          )
-        })
+        const created = await deps.repository.insertBlindRating(
+          {
+            turnId: turn.turnId,
+            raterId: actor.actorId,
+            raterAlias,
+            label: input.label,
+            notes: input.notes ?? null,
+            ratedDurationMs: input.ratedDurationMs ?? null
+          },
+          undefined,
+          actor.requestId ?? undefined
+        )
 
         await bumpVersionedCacheToken(CACHE_VERSION_KEYS.ratingsKappa, deps.cacheOps)
 

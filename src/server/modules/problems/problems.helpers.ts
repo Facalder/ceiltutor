@@ -1,5 +1,6 @@
 import 'server-only'
-import { ForbiddenError, NotFoundError } from '@/server/api/errors'
+import { NotFoundError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import {
   bumpVersionedCacheToken,
   CACHE_VERSION_KEYS,
@@ -8,64 +9,71 @@ import {
   type VersionedCacheOps
 } from '@/server/cache/versioned'
 import { type DbTransaction, getDb } from '@/server/db'
+import { insertAuditLog } from '@/server/db/audit'
 import { buildOffsetPage, clampPageLimit, type OffsetPageResult } from '@/server/db/pagination'
-import { configsBindingsService } from '@/server/modules/configs/configs.bindings.service'
-import type { ExperimentGroup } from '@/shared/constants'
-import type { ListStudentProblemsQuery, StudentProblemDto } from '@/shared/problems'
-import { problemsConsentRepository } from './problems.consent.repository'
-import { toStudentProblemDto } from './problems.mapper'
-import { problemsRepository } from './problems.repository'
+import { consentStudentService } from '@/server/modules/consent/consent.student.service'
 import type {
-  ProblemActorContext,
-  ProblemConsentProtocolSummary,
-  ProblemRowRecord
-} from './problems.types'
+  AdminProblemDto,
+  ListStudentProblemsQuery,
+  StudentProblemDto
+} from '@/shared/problems'
+import { problemsRepository } from './problems.repository'
+import type { ProblemRowRecord, StudentProblemSource } from './problems.types'
 
 export interface ProblemsServiceDeps {
   repository: typeof problemsRepository
-  consentRepository: typeof problemsConsentRepository
-  resolveEffectiveConsentProtocolId: (context: {
+  recordAuditLog: typeof insertAuditLog
+  assertStudentHasAcceptedConsent: (params: {
+    userId: string
     labSessionId: string | null
-    condition: ExperimentGroup
     requestId: string | null
-  }) => Promise<string | null>
+  }) => Promise<unknown>
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
   cacheOps?: VersionedCacheOps
 }
 
-async function defaultResolveEffectiveConsentProtocolId(context: {
-  labSessionId: string | null
-  condition: ExperimentGroup
-  requestId: string | null
-}): Promise<string | null> {
-  try {
-    const resolved = await configsBindingsService.resolveEffectivePolicy(
-      {
-        labSessionId: context.labSessionId,
-        condition: context.condition
-      },
-      context.requestId
-    )
-    return resolved.consentProtocolId
-  } catch (error) {
-    if (error instanceof NotFoundError) {
-      return null
-    }
-    throw error
-  }
-}
-
 export function getDefaultProblemsServiceDeps(): ProblemsServiceDeps {
   return {
     repository: problemsRepository,
-    consentRepository: problemsConsentRepository,
-    resolveEffectiveConsentProtocolId: defaultResolveEffectiveConsentProtocolId,
+    recordAuditLog: insertAuditLog,
+    assertStudentHasAcceptedConsent: (params) =>
+      consentStudentService.assertStudentHasAcceptedConsent(params),
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
     clampLimit: clampPageLimit,
     cacheOps: defaultVersionedCacheOps
+  }
+}
+
+export function toStudentProblemDto(row: StudentProblemSource): StudentProblemDto {
+  return {
+    id: row.id,
+    code: row.code,
+    version: row.version,
+    title: row.title,
+    language: row.language,
+    meetingNumber: row.meetingNumber,
+    topic: row.topic,
+    bugCategory: row.bugCategory,
+    description: row.description,
+    starterCode: row.starterCode,
+    testCases: row.testCases
+  }
+}
+
+export function toAdminProblemDto(row: ProblemRowRecord): AdminProblemDto {
+  return {
+    ...toStudentProblemDto(row),
+    referenceFaultLocation: row.referenceFaultLocation,
+    referenceSolution: row.referenceSolution,
+    isActive: row.isActive,
+    isFrozen: row.isFrozen,
+    frozenAt: row.frozenAt?.toISOString() ?? null,
+    deletedAt: row.deletedAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString()
   }
 }
 
@@ -111,10 +119,7 @@ export async function listStudentProblemsCached(
     }
   })
 
-  if (cached) {
-    return cached
-  }
-  return buildOffsetPage([], query.page, limit, 0)
+  return cached ?? buildOffsetPage([], query.page, limit, 0)
 }
 
 export async function getStudentProblemByIdCached(
@@ -163,93 +168,16 @@ export async function requireProblemRecord(
   return row
 }
 
-export async function assertStudentHasAcceptedConsentForProblems(
+export async function ensureStudentConsent(
   deps: ProblemsServiceDeps,
-  actor: ProblemActorContext
+  actor: RequestActorContext
 ): Promise<void> {
   if (actor.actorRole !== 'student') {
     return
   }
-
-  const candidate = await deps.consentRepository.findStudentExperimentGroup(
-    actor.actorId,
-    undefined,
-    actor.requestId ?? undefined
-  )
-  if (!candidate || !candidate.experimentGroup) {
-    throw new ForbiddenError('Kelompok eksperimen peserta belum ditetapkan')
-  }
-
-  const boundProtocolId = await deps.resolveEffectiveConsentProtocolId({
-    labSessionId: actor.labSessionId,
-    condition: candidate.experimentGroup,
-    requestId: actor.requestId
+  await deps.assertStudentHasAcceptedConsent({
+    userId: actor.actorId,
+    labSessionId: actor.labSessionId ?? null,
+    requestId: actor.requestId ?? null
   })
-
-  const protocol = await readThroughVersionedCache<ProblemConsentProtocolSummary>({
-    versionKey: CACHE_VERSION_KEYS.consentProtocol,
-    buildKey: (version) => `consent:protocol:${version}:problems:${boundProtocolId ?? 'default'}`,
-    ops: deps.cacheOps,
-    loader: async () => {
-      const boundProtocol = boundProtocolId
-        ? await deps.consentRepository.findConsentProtocolById(
-            boundProtocolId,
-            undefined,
-            actor.requestId ?? undefined
-          )
-        : null
-      return (
-        boundProtocol ??
-        (await deps.consentRepository.findActiveConsentProtocol(
-          undefined,
-          actor.requestId ?? undefined
-        ))
-      )
-    }
-  })
-
-  if (!protocol) {
-    throw new ForbiddenError('Protokol informed consent aktif belum tersedia')
-  }
-
-  const accepted = await deps.consentRepository.hasAcceptedConsentRecord(
-    actor.actorId,
-    protocol.version,
-    undefined,
-    actor.requestId ?? undefined,
-    protocol.id
-  )
-  if (!accepted) {
-    throw new ForbiddenError('Anda wajib menyetujui informed consent sebelum mengakses paket soal')
-  }
-}
-
-export async function recordProblemAudit(
-  deps: ProblemsServiceDeps,
-  tx: DbTransaction,
-  actor: ProblemActorContext,
-  details: {
-    action: string
-    entityId: string
-    beforeState: Record<string, unknown> | null
-    afterState: Record<string, unknown> | null
-    reason?: string | null
-  }
-): Promise<void> {
-  await deps.repository.insertProblemAuditLog(
-    {
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
-      action: details.action,
-      entityId: details.entityId,
-      beforeState: details.beforeState,
-      afterState: details.afterState,
-      reason: details.reason ?? null,
-      requestId: actor.requestId,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent
-    },
-    tx,
-    actor.requestId ?? undefined
-  )
 }

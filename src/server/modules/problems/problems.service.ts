@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, isUniqueConstraintError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import { buildOffsetPage, type OffsetPageResult } from '@/server/db/pagination'
 import type {
   AdminProblemDto,
@@ -14,17 +14,15 @@ import type {
   UpdateProblemInput
 } from '@/shared/problems'
 import {
-  assertStudentHasAcceptedConsentForProblems,
+  ensureStudentConsent,
   getDefaultProblemsServiceDeps,
   getStudentProblemByIdCached,
   invalidateProblemsStudentCache,
   listStudentProblemsCached,
   type ProblemsServiceDeps,
-  recordProblemAudit,
-  requireProblemRecord
+  requireProblemRecord,
+  toAdminProblemDto
 } from './problems.helpers'
-import { toAdminProblemDto } from './problems.mapper'
-import type { ProblemActorContext } from './problems.types'
 
 export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>) {
   const deps: ProblemsServiceDeps = {
@@ -34,28 +32,28 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
 
   return {
     async listStudentProblems(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       query: ListStudentProblemsQuery
     ): Promise<OffsetPageResult<StudentProblemDto>> {
       assertRolePermission(actor.actorRole, 'problem:read')
-      await assertStudentHasAcceptedConsentForProblems(deps, actor)
+      await ensureStudentConsent(deps, actor)
 
       const limit = deps.clampLimit(query.limit)
-      return await listStudentProblemsCached(deps, query, limit, actor.requestId)
+      return await listStudentProblemsCached(deps, query, limit, actor.requestId ?? null)
     },
 
     async getStudentProblemById(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       problemId: string
     ): Promise<StudentProblemDto> {
       assertRolePermission(actor.actorRole, 'problem:read')
-      await assertStudentHasAcceptedConsentForProblems(deps, actor)
+      await ensureStudentConsent(deps, actor)
 
-      return await getStudentProblemByIdCached(deps, problemId, actor.requestId)
+      return await getStudentProblemByIdCached(deps, problemId, actor.requestId ?? null)
     },
 
     async listProblems(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       query: ListProblemsQuery
     ): Promise<OffsetPageResult<AdminProblemDto>> {
       assertRolePermission(actor.actorRole, 'problem:manage')
@@ -77,14 +75,14 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
       return buildOffsetPage(rows.map(toAdminProblemDto), query.page, limit, total)
     },
 
-    async getProblemById(actor: ProblemActorContext, problemId: string): Promise<AdminProblemDto> {
+    async getProblemById(actor: RequestActorContext, problemId: string): Promise<AdminProblemDto> {
       assertRolePermission(actor.actorRole, 'problem:manage')
-      const found = await requireProblemRecord(deps, problemId, actor.requestId)
+      const found = await requireProblemRecord(deps, problemId, actor.requestId ?? null)
       return toAdminProblemDto(found)
     },
 
     async createProblem(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       input: CreateProblemInput
     ): Promise<AdminProblemDto> {
       assertRolePermission(actor.actorRole, 'problem:manage')
@@ -109,18 +107,22 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
             tx,
             actor.requestId ?? undefined
           )
-          await recordProblemAudit(deps, tx, actor, {
-            action: 'problems.created',
-            entityId: inserted.id,
-            beforeState: null,
-            afterState: {
-              code: inserted.code,
-              version: inserted.version,
-              language: inserted.language,
-              meetingNumber: inserted.meetingNumber,
-              isActive: inserted.isActive
-            }
-          })
+          await deps.recordAuditLog(
+            actor,
+            {
+              action: 'problems.created',
+              entityType: 'problems',
+              entityId: inserted.id,
+              afterState: {
+                code: inserted.code,
+                version: inserted.version,
+                language: inserted.language,
+                meetingNumber: inserted.meetingNumber,
+                isActive: inserted.isActive
+              }
+            },
+            tx
+          )
           return inserted
         })
 
@@ -135,12 +137,12 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
     },
 
     async updateProblem(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       problemId: string,
       input: UpdateProblemInput
     ): Promise<AdminProblemDto> {
       assertRolePermission(actor.actorRole, 'problem:manage')
-      const existing = await requireProblemRecord(deps, problemId, actor.requestId)
+      const existing = await requireProblemRecord(deps, problemId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Paket soal sudah dibekukan dan tidak dapat diubah')
       }
@@ -173,20 +175,25 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
           if (!saved) {
             throw new ConflictError('Paket soal tidak tersedia atau sudah dibekukan')
           }
-          await recordProblemAudit(deps, tx, actor, {
-            action: 'problems.updated',
-            entityId: saved.id,
-            beforeState: {
-              code: existing.code,
-              version: existing.version,
-              isActive: existing.isActive
+          await deps.recordAuditLog(
+            actor,
+            {
+              action: 'problems.updated',
+              entityType: 'problems',
+              entityId: saved.id,
+              beforeState: {
+                code: existing.code,
+                version: existing.version,
+                isActive: existing.isActive
+              },
+              afterState: {
+                code: saved.code,
+                version: saved.version,
+                isActive: saved.isActive
+              }
             },
-            afterState: {
-              code: saved.code,
-              version: saved.version,
-              isActive: saved.isActive
-            }
-          })
+            tx
+          )
           return saved
         })
 
@@ -201,12 +208,12 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
     },
 
     async freezeProblem(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       problemId: string,
       input: FreezeProblemInput
     ): Promise<AdminProblemDto> {
       assertRolePermission(actor.actorRole, 'problem:freeze')
-      const existing = await requireProblemRecord(deps, problemId, actor.requestId)
+      const existing = await requireProblemRecord(deps, problemId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ConflictError('Paket soal sudah dibekukan sebelumnya')
       }
@@ -223,13 +230,18 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
         if (!saved) {
           throw new ConflictError('Paket soal sudah dibekukan atau tidak tersedia')
         }
-        await recordProblemAudit(deps, tx, actor, {
-          action: 'problems.frozen',
-          entityId: saved.id,
-          beforeState: { isFrozen: false },
-          afterState: { isFrozen: true, frozenAt: now.toISOString() },
-          reason: input.reason ?? null
-        })
+        await deps.recordAuditLog(
+          actor,
+          {
+            action: 'problems.frozen',
+            entityType: 'problems',
+            entityId: saved.id,
+            beforeState: { isFrozen: false },
+            afterState: { isFrozen: true, frozenAt: now.toISOString() },
+            reason: input.reason ?? null
+          },
+          tx
+        )
         return saved
       })
 
@@ -238,13 +250,13 @@ export function createProblemsService(customDeps?: Partial<ProblemsServiceDeps>)
     },
 
     async softDeleteProblem(
-      actor: ProblemActorContext,
+      actor: RequestActorContext,
       problemId: string,
       input: SoftDeleteProblemInput
     ): Promise<ProblemArchiveResultDto> {
       assertRolePermission(actor.actorRole, 'trash:manage')
       assertRolePermission(actor.actorRole, 'problem:manage')
-      const existing = await requireProblemRecord(deps, problemId, actor.requestId)
+      const existing = await requireProblemRecord(deps, problemId, actor.requestId ?? null)
       if (existing.isFrozen) {
         throw new ForbiddenError('Paket soal yang sudah dibekukan tidak dapat dihapus')
       }

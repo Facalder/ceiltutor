@@ -6,7 +6,6 @@ vi.mock('server-only', () => ({}))
 import { createApiApp } from '@/server/api/app'
 import { ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
-import { requirePermission } from '@/server/auth/session-guard'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createProblemsController } from '@/server/modules/problems/problems.controller'
@@ -146,8 +145,7 @@ function buildTestApp() {
       enableSessionResolution: false,
       problemsRouteController: createProblemsController({
         service: fakeService,
-        requireAuthMiddleware: testAuthMiddleware,
-        requirePermissionMiddleware: requirePermission
+        requireAuthMiddleware: testAuthMiddleware
       })
     }),
     setConsentAccepted: (val: boolean) => {
