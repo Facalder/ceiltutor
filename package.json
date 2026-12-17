@@ -57,6 +57,8 @@
     "@cloudflare/workers-types": "^5.20261201.1",
     "@commitlint/cli": "^21.3.0",
     "@commitlint/config-conventional": "^21.3.0",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
+    "@fontsource/ibm-plex-sans": "^5.3.1",
     "@ladle/react": "^5.1.1",
     "@playwright/test": "^1.65.2",
     "@tailwindcss/postcss": "^4.3.5",

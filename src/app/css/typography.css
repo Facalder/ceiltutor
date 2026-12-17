@@ -1,8 +1,8 @@
 @theme inline {
-  --font-sans: var(--font-plex-sans), 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
-  --font-heading: var(--font-plex-sans), 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-plex-sans, 'IBM Plex Sans'), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-plex-sans, 'IBM Plex Sans'), ui-sans-serif, system-ui, sans-serif;
   --font-mono:
-    var(--font-plex-mono), 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+    var(--font-plex-mono, 'IBM Plex Mono'), ui-monospace, SFMono-Regular, Menlo, monospace;
 
   --tracking-display: -0.025em;
   --tracking-heading: -0.015em;
