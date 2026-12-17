@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import type {
   AdminUserDto,
   AssignExperimentGroupInput,
@@ -11,14 +11,12 @@ import type {
 import {
   assertNotLastActiveAdmin,
   assertNotSelfTarget,
-  enrichSingleUserDto,
+  enrichAdminUserDto,
   getDefaultUsersServiceDeps,
   recordUserAudit,
   requireActiveUser,
   type UsersServiceDeps
 } from './users.helpers'
-import { toAdminUserDto } from './users.mapper'
-import type { UserActorContext } from './users.types'
 
 export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps>) {
   const deps: UsersServiceDeps = {
@@ -28,7 +26,7 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
 
   return {
     async assignRole(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       userId: string,
       input: AssignUserRoleInput
     ): Promise<AdminUserDto> {
@@ -36,7 +34,7 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
       assertNotSelfTarget(actor.actorId, userId, 'Anda tidak dapat mengubah role akun sendiri')
 
       const target = await requireActiveUser(deps, userId, actor.requestId)
-      if (target.role === 'admin' && input.role !== 'admin') {
+      if (input.role !== 'admin') {
         await assertNotLastActiveAdmin(deps, target, actor.requestId)
       }
 
@@ -101,11 +99,11 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
         return nextUser
       })
 
-      return await enrichSingleUserDto(deps, updated, now, actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, updated, now, actor.requestId)
     },
 
     async assignExperimentGroup(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       userId: string,
       input: AssignExperimentGroupInput
     ): Promise<AdminUserDto> {
@@ -156,11 +154,11 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
         return nextUser
       })
 
-      return await enrichSingleUserDto(deps, updated, now, actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, updated, now, actor.requestId)
     },
 
     async banUser(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       userId: string,
       input: BanUserInput
     ): Promise<AdminUserDto> {
@@ -199,11 +197,11 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
         return nextUser
       })
 
-      return await enrichSingleUserDto(deps, updated, now, actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, updated, now, actor.requestId)
     },
 
     async unbanUser(
-      actor: UserActorContext,
+      actor: RequestActorContext,
       userId: string,
       input: UnbanUserInput
     ): Promise<AdminUserDto> {
@@ -227,7 +225,7 @@ export function createUsersAdminOpsService(customDeps?: Partial<UsersServiceDeps
         return nextUser
       })
 
-      return await enrichSingleUserDto(deps, updated, deps.now(), actor.requestId, toAdminUserDto)
+      return await enrichAdminUserDto(deps, updated, deps.now(), actor.requestId)
     }
   }
 }

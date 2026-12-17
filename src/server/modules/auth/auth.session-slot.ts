@@ -7,10 +7,10 @@ import {
 } from '@/server/api/errors'
 import type { AuthAdapter, BetterAuthResolvedSession } from '@/server/auth/adapter'
 import type { AuthSessionResponseDto, LogoutResponseDto } from '@/shared/auth'
-import type { SessionAccessEventType } from '@/shared/constants'
 import { isUserCurrentlyBanned, toAuthSessionResponseDto } from './auth.mapper'
 import type { authSessionRepository } from './auth.session.repository'
 import type {
+  AccessLogParams,
   AuthCookieActionResult,
   AuthLogoutActionResult,
   AuthRequestMeta,
@@ -18,18 +18,9 @@ import type {
   SessionAccessLogInput
 } from './auth.types'
 
-export type AuthSessionRepoPort = typeof authSessionRepository
+type SessionRepo = typeof authSessionRepository
 
-export function buildAccessLogEntry(params: {
-  userId: string | null
-  nim: string | null
-  sessionId: string | null
-  labSessionId: string | null
-  eventType: SessionAccessEventType
-  success: boolean
-  failureReason: string | null
-  meta: AuthRequestMeta
-}): SessionAccessLogInput {
+export function buildAccessLogEntry(params: AccessLogParams): SessionAccessLogInput {
   return {
     userId: params.userId,
     nim: params.nim,
@@ -46,8 +37,19 @@ export function buildAccessLogEntry(params: {
   }
 }
 
+export async function logSessionAccess(
+  sessionRepository: SessionRepo,
+  params: AccessLogParams
+): Promise<void> {
+  await sessionRepository.insertSessionAccessLogs(
+    [buildAccessLogEntry(params)],
+    undefined,
+    params.meta.requestId ?? undefined
+  )
+}
+
 export async function prepareSingleSessionSlot(
-  sessionRepository: AuthSessionRepoPort,
+  sessionRepository: SessionRepo,
   params: {
     user: AuthUserRecord
     labSessionId: string | null
@@ -104,20 +106,16 @@ export async function prepareSingleSessionSlot(
   }
 
   if (!params.allowReplaceActive) {
-    await sessionRepository.insertSessionAccessLog(
-      buildAccessLogEntry({
-        userId: params.user.id,
-        nim: params.user.nim,
-        sessionId: activeIds[0] ?? null,
-        labSessionId: params.labSessionId,
-        eventType: 'login_blocked_active_session',
-        success: false,
-        failureReason: 'active_session_exists',
-        meta: params.meta
-      }),
-      undefined,
-      params.meta.requestId ?? undefined
-    )
+    await logSessionAccess(sessionRepository, {
+      userId: params.user.id,
+      nim: params.user.nim,
+      sessionId: activeIds[0] ?? null,
+      labSessionId: params.labSessionId,
+      eventType: 'login_blocked_active_session',
+      success: false,
+      failureReason: 'active_session_exists',
+      meta: params.meta
+    })
     throw new ConflictError(
       'Akun Anda masih memiliki sesi aktif di perangkat lain. Hubungi moderator untuk melepas kunci sesi.'
     )
@@ -150,7 +148,7 @@ export async function prepareSingleSessionSlot(
 }
 
 export async function issueAndAuditSession(
-  deps: { adapter: AuthAdapter; sessionRepository: AuthSessionRepoPort },
+  deps: { adapter: AuthAdapter; sessionRepository: SessionRepo },
   params: {
     user: AuthUserRecord
     labSessionId: string | null
@@ -180,20 +178,16 @@ export async function issueAndAuditSession(
     throw error
   }
 
-  await deps.sessionRepository.insertSessionAccessLog(
-    buildAccessLogEntry({
-      userId: params.user.id,
-      nim: params.user.nim,
-      sessionId: issued.sessionId,
-      labSessionId: params.labSessionId,
-      eventType: 'login_success',
-      success: true,
-      failureReason: null,
-      meta: params.meta
-    }),
-    undefined,
-    params.meta.requestId ?? undefined
-  )
+  await logSessionAccess(deps.sessionRepository, {
+    userId: params.user.id,
+    nim: params.user.nim,
+    sessionId: issued.sessionId,
+    labSessionId: params.labSessionId,
+    eventType: 'login_success',
+    success: true,
+    failureReason: null,
+    meta: params.meta
+  })
 
   return {
     payload: toAuthSessionResponseDto(params.user, {
@@ -207,7 +201,7 @@ export async function issueAndAuditSession(
 }
 
 export async function validateAndTouchResolvedSession(
-  sessionRepository: AuthSessionRepoPort,
+  sessionRepository: SessionRepo,
   params: {
     resolved: BetterAuthResolvedSession
     meta: AuthRequestMeta
@@ -252,7 +246,7 @@ export async function validateAndTouchResolvedSession(
 }
 
 export async function revokeAndClearSession(
-  deps: { adapter: AuthAdapter; sessionRepository: AuthSessionRepoPort },
+  deps: { adapter: AuthAdapter; sessionRepository: SessionRepo },
   params: {
     sessionId: string
     userId: string
@@ -270,20 +264,16 @@ export async function revokeAndClearSession(
     undefined,
     params.meta.requestId ?? undefined
   )
-  await deps.sessionRepository.insertSessionAccessLog(
-    buildAccessLogEntry({
-      userId: params.userId,
-      nim: null,
-      sessionId: params.sessionId,
-      labSessionId: params.labSessionId,
-      eventType: 'logout',
-      success: true,
-      failureReason: null,
-      meta: params.meta
-    }),
-    undefined,
-    params.meta.requestId ?? undefined
-  )
+  await logSessionAccess(deps.sessionRepository, {
+    userId: params.userId,
+    nim: null,
+    sessionId: params.sessionId,
+    labSessionId: params.labSessionId,
+    eventType: 'logout',
+    success: true,
+    failureReason: null,
+    meta: params.meta
+  })
   const setCookieHeaders = await deps.adapter.clearSessionCookies(params.headers)
   const payload: LogoutResponseDto = { loggedOut: true }
   return { payload, setCookieHeaders }

@@ -1,21 +1,6 @@
 import 'server-only'
-import type { AuthSessionInfoDto, AuthSessionResponseDto, AuthUserDto } from '@/shared/auth'
-import type { UserRole } from '@/shared/constants'
-
-export interface UserProjectionSource {
-  id: string
-  name: string
-  email: string
-  role: UserRole
-  nim: string | null
-}
-
-export interface SessionProjectionSource {
-  id: string
-  labSessionId: string | null
-  expiresAt: Date
-  lastSeenAt: Date
-}
+import type { AuthSessionResponseDto } from '@/shared/auth'
+import type { SessionProjectionSource, UserProjectionSource } from './auth.types'
 
 export function isUserCurrentlyBanned(
   userRecord: { banned: boolean; banExpires: Date | null },
@@ -30,31 +15,23 @@ export function isUserCurrentlyBanned(
   return userRecord.banExpires > now
 }
 
-export function toAuthUserDto(source: UserProjectionSource): AuthUserDto {
-  return {
-    id: source.id,
-    name: source.name,
-    email: source.email,
-    role: source.role,
-    nim: source.nim
-  }
-}
-
-export function toAuthSessionInfoDto(source: SessionProjectionSource): AuthSessionInfoDto {
-  return {
-    id: source.id,
-    labSessionId: source.labSessionId,
-    expiresAt: source.expiresAt.toISOString(),
-    lastSeenAt: source.lastSeenAt.toISOString()
-  }
-}
-
 export function toAuthSessionResponseDto(
   userSource: UserProjectionSource,
   sessionSource: SessionProjectionSource
 ): AuthSessionResponseDto {
   return {
-    user: toAuthUserDto(userSource),
-    session: toAuthSessionInfoDto(sessionSource)
+    user: {
+      id: userSource.id,
+      name: userSource.name,
+      email: userSource.email,
+      role: userSource.role,
+      nim: userSource.nim
+    },
+    session: {
+      id: sessionSource.id,
+      labSessionId: sessionSource.labSessionId,
+      expiresAt: sessionSource.expiresAt.toISOString(),
+      lastSeenAt: sessionSource.lastSeenAt.toISOString()
+    }
   }
 }

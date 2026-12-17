@@ -2,12 +2,14 @@ import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { labSessions } from '@/server/db/schema'
-import type { ExperimentGroup } from '@/shared/constants'
+import { labSessions, session, tutorSessions } from '@/server/db/schema'
+import { softDeleteRecord } from '@/server/db/soft-delete'
+import type { UserRole } from '@/shared/constants'
 import type {
   InsertLabSessionRowInput,
+  LabSessionLinkedCounts,
   LabSessionRowRecord,
-  UpdateLabSessionOtpRowInput,
+  ListLabSessionsFilter,
   UpdateLabSessionRowInput
 } from './lab-sessions.types'
 
@@ -28,17 +30,6 @@ const LAB_SESSION_SELECT_FIELDS = {
   deletedAt: labSessions.deletedAt,
   createdAt: labSessions.createdAt,
   updatedAt: labSessions.updatedAt
-}
-
-export interface ListLabSessionsFilter {
-  page: number
-  limit: number
-  search?: string
-  meetingNumber?: number
-  targetCondition?: ExperimentGroup
-  isActive?: boolean
-  isGateOpen?: boolean
-  includeDeleted?: boolean
 }
 
 function buildLabSessionsWhereClause(filter: ListLabSessionsFilter): SQL | undefined {
@@ -170,42 +161,81 @@ export const labSessionsRepository = {
     return rows[0] ?? null
   },
 
-  async updateLabSessionGate(
-    id: string,
-    isGateOpen: boolean,
-    updatedBy: string,
+  async countLinkedActivity(
+    labSessionId: string,
     executor: DbExecutor = getDb(),
     requestId?: string
-  ): Promise<LabSessionRowRecord | null> {
-    const rows = await measureDbQuery(
-      'labSessions.updateGate',
-      () =>
-        executor
-          .update(labSessions)
-          .set({ isGateOpen, updatedBy })
-          .where(and(eq(labSessions.id, id), isNull(labSessions.deletedAt)))
-          .returning(LAB_SESSION_SELECT_FIELDS),
-      { requestId }
-    )
-    return rows[0] ?? null
+  ): Promise<LabSessionLinkedCounts> {
+    const [tutorRows, authRows] = await Promise.all([
+      measureDbQuery(
+        'labSessions.countLinkedTutorSessions',
+        () =>
+          executor
+            .select({ count: sql<number>`count(*)::int` })
+            .from(tutorSessions)
+            .where(
+              and(eq(tutorSessions.labSessionId, labSessionId), isNull(tutorSessions.deletedAt))
+            ),
+        { requestId }
+      ),
+      measureDbQuery(
+        'labSessions.countLinkedAuthSessions',
+        () =>
+          executor
+            .select({ count: sql<number>`count(*)::int` })
+            .from(session)
+            .where(eq(session.labSessionId, labSessionId)),
+        { requestId }
+      )
+    ])
+
+    return {
+      tutorSessionCount: tutorRows[0]?.count ?? 0,
+      authSessionCount: authRows[0]?.count ?? 0
+    }
   },
 
-  async updateLabSessionOtp(
-    id: string,
-    input: UpdateLabSessionOtpRowInput,
+  async revokeOpenAuthSessionsForLabSession(
+    labSessionId: string,
+    revokedAt: Date,
+    revokedBy: string,
+    reason: string,
     executor: DbExecutor = getDb(),
     requestId?: string
-  ): Promise<LabSessionRowRecord | null> {
-    const rows = await measureDbQuery(
-      'labSessions.updateOtp',
+  ): Promise<void> {
+    await measureDbQuery(
+      'labSessions.revokeOpenAuthSessions',
       () =>
         executor
-          .update(labSessions)
-          .set(input)
-          .where(and(eq(labSessions.id, id), isNull(labSessions.deletedAt)))
-          .returning(LAB_SESSION_SELECT_FIELDS),
+          .update(session)
+          .set({
+            isRevoked: true,
+            revokedAt,
+            revokedBy,
+            revokedReason: reason
+          })
+          .where(and(eq(session.labSessionId, labSessionId), eq(session.isRevoked, false))),
       { requestId }
     )
-    return rows[0] ?? null
+  },
+
+  async softDeleteLabSession(
+    params: {
+      recordId: string
+      actorId: string
+      actorRole: UserRole
+      reason?: string
+      requestId?: string
+    },
+    executor: DbExecutor = getDb()
+  ): Promise<{ archiveId: string; deletedAt: Date }> {
+    return await softDeleteRecord(executor, {
+      entityType: 'lab_sessions',
+      recordId: params.recordId,
+      actorId: params.actorId,
+      actorRole: params.actorRole,
+      reason: params.reason,
+      requestId: params.requestId
+    })
   }
 }

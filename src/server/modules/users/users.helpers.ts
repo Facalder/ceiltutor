@@ -1,18 +1,26 @@
 import 'server-only'
 import { ConflictError, ForbiddenError, NotFoundError } from '@/server/api/errors'
 import { hashSecretValue } from '@/server/auth/crypto'
-import { type DbTransaction, getDb } from '@/server/db'
+import type { RequestActorContext } from '@/server/auth/permissions'
+import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
+import { type AuditLogEntry, insertAuditLog } from '@/server/db/audit'
 import { clampPageLimit } from '@/server/db/pagination'
 import { getEnv } from '@/server/env'
+import type { AdminUserDto, ModeratorStudentOpsDto } from '@/shared/users'
 import { usersCredentialsRepository } from './users.credentials.repository'
 import { usersRbacRepository } from './users.rbac.repository'
 import { usersRepository } from './users.repository'
-import type { UserActorContext, UserRowRecord, UserWithOpsStatus } from './users.types'
+import type { UserRowRecord, UserWithOpsStatus } from './users.types'
 
 export interface UsersServiceDeps {
   repository: typeof usersRepository
   rbacRepository: typeof usersRbacRepository
   credentialsRepository: typeof usersCredentialsRepository
+  recordAuditLog: (
+    actor: RequestActorContext,
+    entry: AuditLogEntry,
+    executor?: DbExecutor
+  ) => Promise<void>
   hashSecret: (plain: string) => Promise<string>
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   now: () => Date
@@ -25,6 +33,7 @@ export function getDefaultUsersServiceDeps(): UsersServiceDeps {
     repository: usersRepository,
     rbacRepository: usersRbacRepository,
     credentialsRepository: usersCredentialsRepository,
+    recordAuditLog: insertAuditLog,
     hashSecret: hashSecretValue,
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
@@ -33,11 +42,46 @@ export function getDefaultUsersServiceDeps(): UsersServiceDeps {
   }
 }
 
+export function toModeratorStudentOpsDto(row: UserWithOpsStatus): ModeratorStudentOpsDto {
+  return {
+    id: row.id,
+    name: row.name,
+    nim: row.nim,
+    banned: row.banned,
+    hasActivePin: row.hasActivePin,
+    isPinLocked: row.isPinLocked,
+    hasActiveSession: row.hasActiveSession,
+    lastSeenAt: row.lastSeenAt ? row.lastSeenAt.toISOString() : null
+  }
+}
+
+export function toAdminUserDto(row: UserWithOpsStatus): AdminUserDto {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    role: row.role,
+    nim: row.nim,
+    experimentGroup: row.experimentGroup,
+    isExcludedFromAnalysis: row.isExcludedFromAnalysis,
+    exclusionReason: row.exclusionReason,
+    banned: row.banned,
+    banReason: row.banReason,
+    banExpires: row.banExpires ? row.banExpires.toISOString() : null,
+    deletedAt: row.deletedAt ? row.deletedAt.toISOString() : null,
+    hasActivePin: row.hasActivePin,
+    isPinLocked: row.isPinLocked,
+    hasActiveSession: row.hasActiveSession,
+    lastSeenAt: row.lastSeenAt ? row.lastSeenAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString()
+  }
+}
+
 export async function attachOpsStatus(
   deps: UsersServiceDeps,
   rows: UserRowRecord[],
   now: Date,
-  requestId: string | null
+  requestId?: string | null
 ): Promise<UserWithOpsStatus[]> {
   if (rows.length === 0) {
     return []
@@ -62,7 +106,7 @@ export async function attachOpsStatus(
 export async function requireActiveUser(
   deps: UsersServiceDeps,
   userId: string,
-  requestId: string | null,
+  requestId?: string | null,
   includeDeleted = false
 ): Promise<UserRowRecord> {
   const target = await deps.repository.findUserById(
@@ -86,7 +130,7 @@ export function assertNotSelfTarget(actorId: string, targetId: string, message: 
 export async function assertNotLastActiveAdmin(
   deps: UsersServiceDeps,
   target: UserRowRecord,
-  requestId: string | null
+  requestId?: string | null
 ): Promise<void> {
   if (target.role !== 'admin' || target.banned || target.deletedAt !== null) {
     return
@@ -103,7 +147,7 @@ export async function assertUniqueEmailAndNim(
     email?: string
     nim?: string | null
     ignoreUserId?: string
-    requestId: string | null
+    requestId?: string | null
   }
 ): Promise<void> {
   if (params.email) {
@@ -135,7 +179,7 @@ export async function assertUniqueEmailAndNim(
 export async function recordUserAudit(
   deps: UsersServiceDeps,
   tx: DbTransaction,
-  actor: UserActorContext,
+  actor: RequestActorContext,
   details: {
     action: string
     entityId: string
@@ -144,31 +188,26 @@ export async function recordUserAudit(
     reason?: string | null
   }
 ): Promise<void> {
-  await deps.credentialsRepository.insertAuditLog(
+  await deps.recordAuditLog(
+    actor,
     {
-      actorId: actor.actorId,
-      actorRole: actor.actorRole,
       action: details.action,
+      entityType: 'user',
       entityId: details.entityId,
       beforeState: details.beforeState,
       afterState: details.afterState,
-      reason: details.reason ?? null,
-      requestId: actor.requestId,
-      ipAddress: actor.ipAddress,
-      userAgent: actor.userAgent
+      reason: details.reason ?? null
     },
-    tx,
-    actor.requestId ?? undefined
+    tx
   )
 }
 
-export async function enrichSingleUserDto<T>(
+export async function enrichAdminUserDto(
   deps: UsersServiceDeps,
   row: UserRowRecord,
   now: Date,
-  requestId: string | null,
-  mapper: (enriched: UserWithOpsStatus) => T
-): Promise<T> {
+  requestId?: string | null
+): Promise<AdminUserDto> {
   const [enriched] = await attachOpsStatus(deps, [row], now, requestId)
-  return mapper(enriched!)
+  return toAdminUserDto(enriched!)
 }

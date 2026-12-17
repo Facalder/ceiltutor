@@ -1,6 +1,6 @@
 import 'server-only'
 import { ConflictError, NotFoundError, ValidationError } from '@/server/api/errors'
-import { assertRolePermission } from '@/server/auth/permissions'
+import { assertRolePermission, type RequestActorContext } from '@/server/auth/permissions'
 import type {
   GenerateLabSessionOtpInput,
   LabSessionDto,
@@ -11,10 +11,9 @@ import {
   getDefaultLabSessionsServiceDeps,
   type LabSessionsServiceDeps,
   recordLabSessionAudit,
-  requireActiveLabSession
+  requireActiveLabSession,
+  toLabSessionDtoForRole
 } from './lab-sessions.helpers'
-import { toLabSessionDtoForRole } from './lab-sessions.mapper'
-import type { LabSessionActorContext } from './lab-sessions.types'
 
 export function createLabSessionsGateService(customDeps?: Partial<LabSessionsServiceDeps>) {
   const deps: LabSessionsServiceDeps = {
@@ -24,7 +23,7 @@ export function createLabSessionsGateService(customDeps?: Partial<LabSessionsSer
 
   return {
     async toggleLabSessionGate(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       labSessionId: string,
       input: ToggleLabSessionGateInput
     ): Promise<LabSessionDto> {
@@ -35,10 +34,9 @@ export function createLabSessionsGateService(customDeps?: Partial<LabSessionsSer
       }
 
       const updated = await deps.runInTransaction(async (tx) => {
-        const saved = await deps.repository.updateLabSessionGate(
+        const saved = await deps.repository.updateLabSession(
           existing.id,
-          input.isGateOpen,
-          actor.actorId,
+          { isGateOpen: input.isGateOpen, updatedBy: actor.actorId },
           tx,
           actor.requestId ?? undefined
         )
@@ -59,7 +57,7 @@ export function createLabSessionsGateService(customDeps?: Partial<LabSessionsSer
     },
 
     async generateLabSessionOtp(
-      actor: LabSessionActorContext,
+      actor: RequestActorContext,
       labSessionId: string,
       input: GenerateLabSessionOtpInput
     ): Promise<LabSessionOtpGeneratedDto> {
@@ -83,7 +81,7 @@ export function createLabSessionsGateService(customDeps?: Partial<LabSessionsSer
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000)
 
       await deps.runInTransaction(async (tx) => {
-        const saved = await deps.repository.updateLabSessionOtp(
+        const saved = await deps.repository.updateLabSession(
           existing.id,
           {
             accessGateCodeHash: otpHash,

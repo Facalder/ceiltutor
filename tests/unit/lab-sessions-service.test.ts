@@ -3,17 +3,15 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
+import type { AuditLogEntry } from '@/server/db/audit'
 import { createLabSessionsGateService } from '@/server/modules/lab-sessions/lab-sessions.gate.service'
 import { generateNumericOtpCode } from '@/server/modules/lab-sessions/lab-sessions.helpers'
+import type { LabSessionRowRecord } from '@/server/modules/lab-sessions/lab-sessions.types'
 import { createLabSessionsService } from '@/server/modules/lab-sessions/lab-sessions.service'
-import type {
-  LabSessionActorContext,
-  LabSessionAuditLogInput,
-  LabSessionRowRecord
-} from '@/server/modules/lab-sessions/lab-sessions.types'
 import { createLabSessionSchema } from '@/shared/lab-sessions'
 
-function makeActor(role: LabSessionActorContext['actorRole']): LabSessionActorContext {
+function makeActor(role: RequestActorContext['actorRole']): RequestActorContext {
   return {
     actorId: '11111111-1111-4111-8111-111111111111',
     actorRole: role,
@@ -25,7 +23,7 @@ function makeActor(role: LabSessionActorContext['actorRole']): LabSessionActorCo
 
 function createFakeLabSessionsEnv() {
   const store = new Map<string, LabSessionRowRecord>()
-  const audits: LabSessionAuditLogInput[] = []
+  const audits: AuditLogEntry[] = []
   const revokedLabIds: string[] = []
   let linkedCounts = { tutorSessionCount: 0, authSessionCount: 0 }
   let seq = 1
@@ -77,30 +75,6 @@ function createFakeLabSessionsEnv() {
       store.set(id, updated)
       return updated
     }),
-    updateLabSessionGate: vi.fn(async (id: string, isGateOpen: boolean) => {
-      const existing = store.get(id)
-      if (!existing || existing.deletedAt !== null) return null
-      const updated = { ...existing, isGateOpen, updatedAt: now }
-      store.set(id, updated)
-      return updated
-    }),
-    updateLabSessionOtp: vi.fn(async (id: string, input) => {
-      const existing = store.get(id)
-      if (!existing || existing.deletedAt !== null) return null
-      const updated = {
-        ...existing,
-        accessGateCodeHash: input.accessGateCodeHash,
-        otpLifetimeSeconds: input.otpLifetimeSeconds,
-        otpGeneratedAt: input.otpGeneratedAt,
-        otpExpiresAt: input.otpExpiresAt,
-        updatedAt: now
-      }
-      store.set(id, updated)
-      return updated
-    })
-  }
-
-  const opsRepository = {
     countLinkedActivity: vi.fn(async () => linkedCounts),
     revokeOpenAuthSessionsForLabSession: vi.fn(async (labSessionId: string) => {
       revokedLabIds.push(labSessionId)
@@ -109,15 +83,14 @@ function createFakeLabSessionsEnv() {
       const existing = store.get(recordId)
       if (existing) store.set(recordId, { ...existing, deletedAt: now })
       return { archiveId: '99999999-9999-4999-8999-999999999999', deletedAt: now }
-    }),
-    insertLabSessionAuditLog: vi.fn(async (input: LabSessionAuditLogInput) => {
-      audits.push(input)
     })
   }
 
   const sharedDeps = {
     repository: repository as never,
-    opsRepository: opsRepository as never,
+    recordAuditLog: vi.fn(async (_actor: RequestActorContext, entry: AuditLogEntry) => {
+      audits.push(entry)
+    }),
     runInTransaction: async <T>(fn: (tx: never) => Promise<T>) => await fn({} as never),
     now: () => now,
     clampLimit: (limit?: number) => Math.min(limit ?? 20, 100),

@@ -3,12 +3,13 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import type { DbTransaction } from '@/server/db'
-import { createUsersBulkService } from '@/server/modules/users/users.bulk.service'
+import type { AuditLogEntry } from '@/server/db/audit'
 import type { UsersServiceDeps } from '@/server/modules/users/users.helpers'
-import type { UserActorContext, UserAuditLogInput } from '@/server/modules/users/users.types'
+import { createUsersLifecycleService } from '@/server/modules/users/users.lifecycle.service'
 
-const adminActor: UserActorContext = {
+const adminActor: RequestActorContext = {
   actorId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   actorRole: 'admin',
   requestId: 'req-bulk-1',
@@ -16,7 +17,7 @@ const adminActor: UserActorContext = {
   userAgent: 'Vitest'
 }
 
-const moderatorActor: UserActorContext = {
+const moderatorActor: RequestActorContext = {
   ...adminActor,
   actorId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   actorRole: 'moderator'
@@ -26,7 +27,7 @@ function createBulkHarness() {
   const now = new Date('2026-12-04T13:00:00.000Z')
   const studentCreds: Array<{ userId: string; nim: string; pinHash: string }> = []
   const roleAssignments: Array<{ userId: string; roleId: string }> = []
-  const auditLogs: UserAuditLogInput[] = []
+  const auditLogs: AuditLogEntry[] = []
   let conflictEmails: string[] = []
   let conflictNims: string[] = []
 
@@ -87,11 +88,11 @@ function createBulkHarness() {
         }
       },
       revokeOpenSessionsForUser: async () => 0,
-      insertAuditLog: async (entry) => {
-        auditLogs.push(entry)
-      },
       softDeleteUser: async () => ({ archiveId: 'a', deletedAt: now }),
       restoreUser: async () => ({ archiveId: 'a', restoredAt: now, restoredCascadeCount: 0 })
+    },
+    recordAuditLog: async (_actor, entry) => {
+      auditLogs.push(entry)
     },
     hashSecret: async (plain) => `hash:${plain}`,
     runInTransaction: async <T>(fn: (tx: DbTransaction) => Promise<T>) =>
@@ -102,7 +103,7 @@ function createBulkHarness() {
   }
 
   return {
-    bulkService: createUsersBulkService(deps),
+    bulkService: createUsersLifecycleService(deps),
     studentCreds,
     roleAssignments,
     auditLogs,

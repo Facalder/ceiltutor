@@ -3,17 +3,15 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('server-only', () => ({}))
 
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
+import type { RequestActorContext } from '@/server/auth/permissions'
 import type { DbTransaction } from '@/server/db'
+import type { AuditLogEntry } from '@/server/db/audit'
 import { createUsersAdminOpsService } from '@/server/modules/users/users.admin-ops.service'
-import { createUsersArchiveService } from '@/server/modules/users/users.archive.service'
 import type { UsersServiceDeps } from '@/server/modules/users/users.helpers'
-import type {
-  UserActorContext,
-  UserAuditLogInput,
-  UserRowRecord
-} from '@/server/modules/users/users.types'
+import { createUsersLifecycleService } from '@/server/modules/users/users.lifecycle.service'
+import type { UserRowRecord } from '@/server/modules/users/users.types'
 
-const adminActor: UserActorContext = {
+const adminActor: RequestActorContext = {
   actorId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
   actorRole: 'admin',
   requestId: 'req-adm-1',
@@ -21,7 +19,7 @@ const adminActor: UserActorContext = {
   userAgent: 'Vitest'
 }
 
-const moderatorActor: UserActorContext = {
+const moderatorActor: RequestActorContext = {
   ...adminActor,
   actorId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
   actorRole: 'moderator'
@@ -29,7 +27,7 @@ const moderatorActor: UserActorContext = {
 
 function createAdminOpsHarness() {
   const now = new Date('2026-12-04T13:00:00.000Z')
-  const auditLogs: UserAuditLogInput[] = []
+  const auditLogs: AuditLogEntry[] = []
   let activeAdminsCount = 2
   let tutorSessionsCount = 0
   let existingAccountPassword: string | null = null
@@ -106,15 +104,15 @@ function createAdminOpsHarness() {
         revokedSessionCalls += 1
         return 1
       },
-      insertAuditLog: async (entry) => {
-        auditLogs.push(entry)
-      },
       softDeleteUser: async () => ({ archiveId: 'arch-user-1', deletedAt: now }),
       restoreUser: async () => ({
         archiveId: 'arch-user-1',
         restoredAt: now,
         restoredCascadeCount: 0
       })
+    },
+    recordAuditLog: async (_actor, entry) => {
+      auditLogs.push(entry)
     },
     hashSecret: async (plain) => `hash:${plain}`,
     runInTransaction: async <T>(fn: (tx: DbTransaction) => Promise<T>) =>
@@ -126,7 +124,7 @@ function createAdminOpsHarness() {
 
   return {
     adminOps: createUsersAdminOpsService(deps),
-    archiveOps: createUsersArchiveService(deps),
+    archiveOps: createUsersLifecycleService(deps),
     baseStudent,
     otherAdmin,
     auditLogs,
