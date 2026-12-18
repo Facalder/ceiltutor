@@ -15,6 +15,7 @@ import {
 import { ApiClientError, normalizeApiError } from '@/shared/api-error'
 import {
   buildApiSecurityHeaders,
+  buildDocumentHeaderRules,
   buildDocumentSecurityHeaders,
   parseSecurityHeaderEnv
 } from '@/shared/security-headers'
@@ -85,6 +86,28 @@ describe('server and client error normalization', () => {
     expect(normalizedRateLimit.isRateLimited).toBe(true)
     expect(normalizedRateLimit.requestId).toBe('req-123')
     expect(normalizedRateLimit.message).toBe('Tunggu sebentar')
+
+    const proxyServerErr = new AxiosError('Bad Gateway', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 502,
+      statusText: 'Bad Gateway',
+      headers,
+      config: { headers },
+      data: {
+        success: false,
+        error: { code: 'BAD_GATEWAY', message: 'Upstream nginx html body leak' },
+        meta: { requestId: 'req-502' }
+      }
+    })
+    const normalizedServer = normalizeApiError(proxyServerErr)
+    expect(normalizedServer.status).toBe(502)
+    expect(normalizedServer.requestId).toBe('req-502')
+    expect(normalizedServer.message).toBe(
+      'Sistem sedang mengalami kendala teknis. Silakan coba beberapa saat lagi.'
+    )
+
+    const rawRuntimeErr = normalizeApiError(new TypeError('Cannot read properties of undefined'))
+    expect(rawRuntimeErr.code).toBe('CLIENT_ERROR')
+    expect(rawRuntimeErr.message).not.toContain('Cannot read properties')
   })
 
   it('rejects slow operations with RequestTimeoutError via withTimeout', async () => {
@@ -114,10 +137,22 @@ describe('security headers builder', () => {
     expect(hsts?.value).toBe('max-age=31536000; includeSubDomains')
   })
 
-  it('disables caching on API responses via buildApiSecurityHeaders', () => {
+  it('disables caching on API and sensitive document routes', () => {
     const apiHeaders = buildApiSecurityHeaders()
     const cacheControl = apiHeaders.find((h) => h.key === 'Cache-Control')
     expect(cacheControl?.value).toContain('no-store')
+
+    const rules = buildDocumentHeaderRules({
+      isProduction: true,
+      appUrl: 'https://ceiltutor.example.com',
+      hstsMaxAge: 31536000
+    })
+    const loginRule = rules.find((r) => r.source === '/login')
+    const tutorRule = rules.find((r) => r.source === '/tutor/:path*')
+    const adminRule = rules.find((r) => r.source === '/admin/:path*')
+    expect(loginRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
+    expect(tutorRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
+    expect(adminRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
   })
 
   it('fails fast when security header environment variables are missing', () => {
