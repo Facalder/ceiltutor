@@ -86,13 +86,46 @@ export function buildDocumentSecurityHeaders(
   return headers
 }
 
+export const SENSITIVE_DOCUMENT_HEADER_SOURCES = [
+  '/login',
+  '/consent/:path*',
+  '/problems/:path*',
+  '/tutor/:path*',
+  '/tam/:path*',
+  '/lab-ops/:path*',
+  '/rater/:path*',
+  '/admin/:path*'
+] as const
+
+export function buildNoStoreCacheHeaders(): SecurityHeaderEntry[] {
+  return [
+    { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, private' },
+    { key: 'Pragma', value: 'no-cache' }
+  ]
+}
+
+export function buildDocumentHeaderRules(
+  options: DocumentSecurityHeaderOptions
+): Array<{ source: string; headers: SecurityHeaderEntry[] }> {
+  const noStoreHeaders = buildNoStoreCacheHeaders()
+  return [
+    {
+      source: '/:path*',
+      headers: buildDocumentSecurityHeaders(options)
+    },
+    ...SENSITIVE_DOCUMENT_HEADER_SOURCES.map((source) => ({
+      source,
+      headers: noStoreHeaders
+    }))
+  ]
+}
+
 export function buildApiSecurityHeaders(): SecurityHeaderEntry[] {
   return [
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     { key: 'X-Frame-Options', value: 'DENY' },
     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
     { key: 'Cross-Origin-Resource-Policy', value: 'same-origin' },
-    { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate, private' },
-    { key: 'Pragma', value: 'no-cache' }
+    ...buildNoStoreCacheHeaders()
   ]
 }

@@ -126,6 +126,18 @@ export const serverEnvSchema = z
       })
     }
 
+    if (
+      data.NODE_ENV === 'production' &&
+      !data.BETTER_AUTH_URL.startsWith('https://') &&
+      !isLoopbackOriginUrl(data.BETTER_AUTH_URL)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['BETTER_AUTH_URL'],
+        message: 'BETTER_AUTH_URL wajib menggunakan https:// di environment production'
+      })
+    }
+
     if (data.CACHE_DRIVER !== 'cloudflare-kv') {
       return
     }
@@ -156,6 +168,32 @@ let cachedServerEnv: ServerEnv | null = null
 
 function formatZodIssues(issues: z.ZodIssue[]): string {
   return issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ')
+}
+
+export function isLoopbackOriginUrl(rawUrl: string): boolean {
+  try {
+    const hostname = new URL(rawUrl).hostname
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    )
+  } catch {
+    return false
+  }
+}
+
+export function shouldUseSecureCookiesForEnv(
+  env: Pick<ServerEnv, 'NODE_ENV' | 'BETTER_AUTH_URL'>
+): boolean {
+  if (env.BETTER_AUTH_URL.startsWith('https://')) {
+    return true
+  }
+  if (env.NODE_ENV !== 'production') {
+    return false
+  }
+  return !isLoopbackOriginUrl(env.BETTER_AUTH_URL)
 }
 
 export function parseServerEnv(input: Record<string, string | undefined>): ServerEnv {
