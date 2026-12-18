@@ -15,6 +15,43 @@ import {
   toLabSessionDtoForRole
 } from './lab-sessions.helpers'
 
+const MAX_UNIQUE_OTP_ATTEMPTS = 5
+
+async function hasCollidingOpenGateOtp(
+  deps: LabSessionsServiceDeps,
+  plainOtp: string,
+  otherHashes: readonly string[]
+): Promise<boolean> {
+  for (const hash of otherHashes) {
+    if (await deps.verifySecret(plainOtp, hash)) {
+      return true
+    }
+  }
+  return false
+}
+
+async function generateDistinctOtp(
+  deps: LabSessionsServiceDeps,
+  labSessionId: string,
+  now: Date,
+  length: number,
+  requestId?: string | null
+): Promise<string> {
+  const otherHashes = await deps.repository.findActiveOpenGateOtpHashes(
+    labSessionId,
+    now,
+    undefined,
+    requestId ?? undefined
+  )
+  for (let attempt = 0; attempt < MAX_UNIQUE_OTP_ATTEMPTS; attempt += 1) {
+    const candidate = deps.generateNumericOtp(length)
+    if (!(await hasCollidingOpenGateOtp(deps, candidate, otherHashes))) {
+      return candidate
+    }
+  }
+  throw new ConflictError('Gagal membuat OTP unik terhadap sesi lab aktif lain, silakan coba lagi')
+}
+
 export function createLabSessionsGateService(customDeps?: Partial<LabSessionsServiceDeps>) {
   const deps: LabSessionsServiceDeps = {
     ...getDefaultLabSessionsServiceDeps(),
@@ -75,9 +112,15 @@ export function createLabSessionsGateService(customDeps?: Partial<LabSessionsSer
         )
       }
 
-      const plainOtp = deps.generateNumericOtp(otpConfig.length)
-      const otpHash = await deps.hashSecret(plainOtp)
       const now = deps.now()
+      const plainOtp = await generateDistinctOtp(
+        deps,
+        existing.id,
+        now,
+        otpConfig.length,
+        actor.requestId
+      )
+      const otpHash = await deps.hashSecret(plainOtp)
       const expiresAt = new Date(now.getTime() + ttlSeconds * 1000)
 
       await deps.runInTransaction(async (tx) => {

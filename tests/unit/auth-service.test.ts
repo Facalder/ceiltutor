@@ -76,6 +76,7 @@ function createStudentAuthHarness() {
       findActiveStaffById: async () => null,
       upsertStaffCredentialPassword: async () => {},
       findLabSessionByCode: async () => currentLab,
+      findOpenGateLabSessions: async () => (currentLab ? [currentLab] : []),
       findActiveCredentialByUserId: async () => activeCredential,
       createParticipantCredential: async (data) => {
         createdCredentials.push({ userId: data.userId, nim: data.nim, pinHash: data.pinHash })

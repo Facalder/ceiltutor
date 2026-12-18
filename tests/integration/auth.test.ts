@@ -191,7 +191,7 @@ describe('auth HTTP controller integration', () => {
     const loginRes1 = await app.request('/api/v1/auth/student/login', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-forwarded-for': '203.0.113.50' },
-      body: JSON.stringify({ nim: '103022300001', labCode: 'LAB-1', otp: 'OTP1', pin: '123456' })
+      body: JSON.stringify({ nim: '103022300001', otp: 'OTP1', pin: '123456' })
     })
     const body1 = (await loginRes1.json()) as {
       success: boolean

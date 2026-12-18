@@ -46,6 +46,20 @@ function createFakeLabSessionsEnv() {
       async (code: string) =>
         Array.from(store.values()).find((r) => r.code === code && r.deletedAt === null) ?? null
     ),
+    findActiveOpenGateOtpHashes: vi.fn(async (excludeId: string) =>
+      Array.from(store.values())
+        .filter(
+          (r) =>
+            r.id !== excludeId &&
+            r.deletedAt === null &&
+            r.isActive &&
+            r.isGateOpen &&
+            r.accessGateCodeHash !== null &&
+            r.otpExpiresAt !== null &&
+            r.otpExpiresAt > now
+        )
+        .map((r) => r.accessGateCodeHash!)
+    ),
     insertLabSession: vi.fn(async (input) => {
       const row: LabSessionRowRecord = {
         id: `40000000-0000-4000-8000-${String(seq++).padStart(12, '0')}`,
@@ -86,6 +100,8 @@ function createFakeLabSessionsEnv() {
     })
   }
 
+  const otpSequence = ['482913', '739204']
+  let otpIndex = 0
   const sharedDeps = {
     repository: repository as never,
     recordAuditLog: vi.fn(async (_actor: RequestActorContext, entry: AuditLogEntry) => {
@@ -95,7 +111,12 @@ function createFakeLabSessionsEnv() {
     now: () => now,
     clampLimit: (limit?: number) => Math.min(limit ?? 20, 100),
     hashSecret: vi.fn(async (plain: string) => `hashed:${plain}`),
-    generateNumericOtp: vi.fn(() => '482913'),
+    verifySecret: vi.fn(async (plain: string, hash: string) => hash === `hashed:${plain}`),
+    generateNumericOtp: vi.fn(() => {
+      const next = otpSequence[otpIndex % otpSequence.length] ?? '482913'
+      otpIndex += 1
+      return next
+    }),
     getOtpConfig: () => ({
       length: 6,
       defaultTtlSeconds: 900,
@@ -237,5 +258,19 @@ describe('lab-sessions service and gate lifecycle', () => {
 
     const generatedRandomOtp = generateNumericOtpCode(6)
     expect(generatedRandomOtp).toMatch(/^\d{6}$/)
+    const secondSession = await env.service.createLabSession(admin, {
+      code: 'LAB-CTL-02',
+      title: 'Sesi Control 2',
+      meetingNumber: 1,
+      targetCondition: 'control',
+      isActive: true,
+      startsAt: null,
+      endsAt: null
+    })
+    await env.gateService.toggleLabSessionGate(moderator, created.id, { isGateOpen: true })
+    await env.gateService.toggleLabSessionGate(moderator, secondSession.id, { isGateOpen: true })
+
+    const secondOtp = await env.gateService.generateLabSessionOtp(moderator, secondSession.id, {})
+    expect(secondOtp.otp).toBe('739204')
   })
 })
