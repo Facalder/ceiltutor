@@ -84,7 +84,15 @@ export const Alerts: Story = () => (
         Hubungi moderator lab untuk membuka kunci sesi sebelum masuk ulang.
       </AlertDescription>
     </Alert>
-    <FormErrorAlert error="NIM, kode sesi, OTP, atau PIN tidak valid." requestId="req_9f2a1c" />
+    <FormErrorAlert
+      title="Verifikasi masuk gagal"
+      error="NIM, OTP sesi lab, atau PIN tidak valid."
+    />
+    <FormErrorAlert
+      title="Gangguan sementara pada server"
+      error="Sistem sedang mengalami kendala teknis. Silakan coba beberapa saat lagi."
+      requestId="req_9f2a1c"
+    />
   </div>
 )
 

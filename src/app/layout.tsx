@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from 'next'
 import './css/globals.css'
 import { IBM_Plex_Mono, IBM_Plex_Sans } from 'next/font/google'
-import { IconProvider } from '@/components/ui/icon-provider'
-import { Toaster } from '@/components/ui/toast'
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { AppProviders } from '@/components/providers/app-providers'
 import { cn } from '@/lib/utils'
 
 const plexSans = IBM_Plex_Sans({
@@ -42,13 +40,13 @@ export default function RootLayout({
   children: React.ReactNode
 }>) {
   return (
-    <html lang="id" className={cn('dark font-sans', plexSans.variable, plexMono.variable)}>
+    <html
+      lang="id"
+      suppressHydrationWarning
+      className={cn('font-sans', plexSans.variable, plexMono.variable)}
+    >
       <body>
-        <IconProvider>
-          <TooltipProvider>
-            <Toaster>{children}</Toaster>
-          </TooltipProvider>
-        </IconProvider>
+        <AppProviders>{children}</AppProviders>
       </body>
     </html>
   )

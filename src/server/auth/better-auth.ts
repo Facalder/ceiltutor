@@ -4,7 +4,7 @@ import { betterAuth } from 'better-auth/minimal'
 import { admin } from 'better-auth/plugins'
 import { getDb } from '@/server/db'
 import * as schema from '@/server/db/schema'
-import { getEnv } from '@/server/env'
+import { getEnv, shouldUseSecureCookiesForEnv } from '@/server/env'
 import { DEFAULT_USER_ROLE } from '@/shared/constants'
 import { ceiltutorSessionPlugin } from './student-plugin'
 
@@ -78,6 +78,12 @@ function createBetterAuthInstance() {
     advanced: {
       database: {
         generateId: 'uuid'
+      },
+      useSecureCookies: shouldUseSecureCookiesForEnv(env),
+      defaultCookieAttributes: {
+        httpOnly: true,
+        sameSite: 'lax',
+        path: '/'
       }
     },
     plugins: [

@@ -1,6 +1,20 @@
 import 'server-only'
-import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  ilike,
+  isNotNull,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL
+} from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { clampPageLimit } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { labSessions, session, tutorSessions } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
@@ -127,6 +141,34 @@ export const labSessionsRepository = {
       { requestId }
     )
     return rows[0] ?? null
+  },
+
+  async findActiveOpenGateOtpHashes(
+    excludeLabSessionId: string,
+    now: Date,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<string[]> {
+    const rows = await measureDbQuery(
+      'labSessions.findActiveOpenGateOtpHashes',
+      () =>
+        executor
+          .select({ accessGateCodeHash: labSessions.accessGateCodeHash })
+          .from(labSessions)
+          .where(
+            and(
+              ne(labSessions.id, excludeLabSessionId),
+              eq(labSessions.isActive, true),
+              eq(labSessions.isGateOpen, true),
+              gt(labSessions.otpExpiresAt, now),
+              isNotNull(labSessions.accessGateCodeHash),
+              isNull(labSessions.deletedAt)
+            )
+          )
+          .limit(clampPageLimit()),
+      { requestId }
+    )
+    return rows.map((row) => row.accessGateCodeHash).filter((hash): hash is string => hash !== null)
   },
 
   async insertLabSession(

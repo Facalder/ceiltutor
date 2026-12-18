@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
-import { parseMigrationEnv, parseServerEnv } from '@/server/env'
+import {
+  isLoopbackOriginUrl,
+  parseMigrationEnv,
+  parseServerEnv,
+  shouldUseSecureCookiesForEnv
+} from '@/server/env'
 import { parsePublicEnv, resolveApiBasePath } from '@/shared/env'
 
 const validServerEnvInput = {
@@ -179,6 +184,59 @@ describe('Zod environment validators', () => {
         LAB_OTP_DEFAULT_TTL_SECONDS: '30'
       })
     ).toThrow(/LAB_OTP_DEFAULT_TTL_SECONDS/)
+  })
+
+  it('enforces https BETTER_AUTH_URL in non-loopback production and derives secure cookie flag', () => {
+    expect(isLoopbackOriginUrl('http://localhost:3000')).toBe(true)
+    expect(isLoopbackOriginUrl('http://127.0.0.1:3000')).toBe(true)
+    expect(isLoopbackOriginUrl('https://ceiltutor.ac.id')).toBe(false)
+
+    expect(
+      shouldUseSecureCookiesForEnv({
+        NODE_ENV: 'test',
+        BETTER_AUTH_URL: 'http://localhost:3000'
+      })
+    ).toBe(false)
+    expect(
+      shouldUseSecureCookiesForEnv({
+        NODE_ENV: 'production',
+        BETTER_AUTH_URL: 'http://localhost:3000'
+      })
+    ).toBe(false)
+    expect(
+      shouldUseSecureCookiesForEnv({
+        NODE_ENV: 'production',
+        BETTER_AUTH_URL: 'http://ceiltutor.ac.id'
+      })
+    ).toBe(true)
+    expect(
+      shouldUseSecureCookiesForEnv({
+        NODE_ENV: 'development',
+        BETTER_AUTH_URL: 'https://ceiltutor.ac.id'
+      })
+    ).toBe(true)
+
+    expect(() =>
+      parseServerEnv({
+        ...validServerEnvInput,
+        NODE_ENV: 'production',
+        BETTER_AUTH_URL: 'http://ceiltutor.ac.id'
+      })
+    ).toThrow(/BETTER_AUTH_URL/)
+
+    const prodLocal = parseServerEnv({
+      ...validServerEnvInput,
+      NODE_ENV: 'production',
+      BETTER_AUTH_URL: 'http://localhost:3000'
+    })
+    expect(prodLocal.NODE_ENV).toBe('production')
+
+    const prodHttps = parseServerEnv({
+      ...validServerEnvInput,
+      NODE_ENV: 'production',
+      BETTER_AUTH_URL: 'https://ceiltutor.ac.id'
+    })
+    expect(prodHttps.BETTER_AUTH_URL).toBe('https://ceiltutor.ac.id')
   })
 
   it('requires DIRECT_DATABASE_URL for migrations', () => {

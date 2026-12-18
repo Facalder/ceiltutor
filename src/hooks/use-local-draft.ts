@@ -4,6 +4,7 @@ import * as React from 'react'
 import {
   buildDraftStorageKey,
   hashDraftContent,
+  isValidDraftUserScope,
   pruneExpiredDrafts,
   readStoredDraftSnapshot,
   removeStoredDraft,
@@ -44,15 +45,18 @@ function getNullSnapshot() {
 
 export function useLocalDraft({
   enabled = true,
-  userScope = 'anonymous',
+  userScope,
   scope,
   entityId,
   serverValue,
   debounceMs = 400,
   ttlMs
 }: UseLocalDraftOptions): UseLocalDraftReturn {
+  const resolvedUserScope = userScope?.trim() ?? ''
   const draftKey =
-    enabled && entityId.trim().length > 0 ? buildDraftStorageKey(userScope, scope, entityId) : null
+    enabled && isValidDraftUserScope(resolvedUserScope) && entityId.trim().length > 0
+      ? buildDraftStorageKey(resolvedUserScope, scope, entityId)
+      : null
   const serverHash = hashDraftContent(serverValue)
 
   const storedDraft = React.useSyncExternalStore(

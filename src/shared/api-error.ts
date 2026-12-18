@@ -41,6 +41,11 @@ interface EnvelopeErrorShape {
   meta?: { requestId?: string }
 }
 
+const SERVER_FALLBACK_MESSAGE =
+  'Sistem sedang mengalami kendala teknis. Silakan coba beberapa saat lagi.'
+const CLIENT_FALLBACK_MESSAGE =
+  'Terjadi kendala saat memproses permintaan. Silakan muat ulang atau coba lagi.'
+
 export function normalizeApiError(error: unknown): ApiClientError {
   if (error instanceof ApiClientError) {
     return error
@@ -50,7 +55,7 @@ export function normalizeApiError(error: unknown): ApiClientError {
     if (error.code === 'ECONNABORTED') {
       return new ApiClientError({
         code: 'REQUEST_TIMEOUT',
-        message: 'Tutor sedang memproses banyak permintaan, silakan kirim ulang pesan Anda.',
+        message: 'Permintaan memakan waktu lebih lama dari biasanya. Silakan kirim ulang.',
         status: 408
       })
     }
@@ -59,14 +64,31 @@ export function normalizeApiError(error: unknown): ApiClientError {
     const payload = error.response?.data as EnvelopeErrorShape | undefined
     const requestId = payload?.meta?.requestId
 
+    if (!error.response) {
+      return new ApiClientError({
+        code: 'NETWORK_ERROR',
+        message: 'Koneksi ke server terputus. Periksa jaringan Anda lalu coba lagi.',
+        status: 0
+      })
+    }
+
     if (status === 429) {
       return new ApiClientError({
         code: payload?.error?.code ?? 'RATE_LIMITED',
         message:
           payload?.error?.message ??
-          'Permintaan terlalu cepat. Silakan tunggu beberapa saat sebelum mengirim ulang.',
+          'Terlalu banyak percobaan. Silakan tunggu beberapa saat sebelum mengirim ulang.',
         status: 429,
         details: payload?.error?.details,
+        requestId
+      })
+    }
+
+    if (status >= 500) {
+      return new ApiClientError({
+        code: payload?.error?.code ?? 'SERVER_ERROR',
+        message: SERVER_FALLBACK_MESSAGE,
+        status,
         requestId
       })
     }
@@ -81,25 +103,18 @@ export function normalizeApiError(error: unknown): ApiClientError {
       })
     }
 
-    if (!error.response) {
-      return new ApiClientError({
-        code: 'NETWORK_ERROR',
-        message: 'Koneksi ke server terputus. Periksa jaringan Anda lalu coba lagi.',
-        status: 0
-      })
-    }
-
     return new ApiClientError({
       code: 'HTTP_ERROR',
-      message: 'Terjadi kesalahan pada server. Silakan coba beberapa saat lagi.',
-      status
+      message: 'Permintaan tidak dapat diproses. Silakan coba kembali.',
+      status,
+      requestId
     })
   }
 
   if (error instanceof Error) {
     return new ApiClientError({
       code: 'CLIENT_ERROR',
-      message: error.message || 'Terjadi kesalahan pada aplikasi.',
+      message: CLIENT_FALLBACK_MESSAGE,
       status: 0
     })
   }

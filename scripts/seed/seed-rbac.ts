@@ -1,7 +1,12 @@
 import { and, eq, inArray, isNull } from 'drizzle-orm'
 import { getPermissionsForRole, RBAC_PERMISSION_DEFINITIONS } from '@/server/auth/permissions'
 import type { DbTransaction } from '@/server/db'
-import { rbacPermissions, rbacRolePermissions, rbacRoles } from '@/server/db/schema'
+import {
+  rbacPermissions,
+  rbacRolePermissions,
+  rbacRoles,
+  userRoleAssignments
+} from '@/server/db/schema'
 import { USER_ROLES, type UserRole } from '@/shared/constants'
 
 const ROLE_DESCRIPTIONS: Record<UserRole, { displayName: string; description: string }> = {
@@ -157,13 +162,48 @@ export async function seedRbacCatalog(
   return { roleIds, permissionCount: permissionRows.length }
 }
 
+export async function ensureSystemRole(tx: DbTransaction, roleName: UserRole): Promise<string> {
+  const existing = await tx
+    .select({ id: rbacRoles.id })
+    .from(rbacRoles)
+    .where(and(eq(rbacRoles.name, roleName), isNull(rbacRoles.deletedAt)))
+    .limit(1)
+  if (existing[0]) {
+    return existing[0].id
+  }
+
+  const meta = ROLE_DESCRIPTIONS[roleName]
+  const inserted = await tx
+    .insert(rbacRoles)
+    .values({
+      name: roleName,
+      displayName: meta.displayName,
+      description: meta.description,
+      isSystem: true
+    })
+    .onConflictDoNothing()
+    .returning({ id: rbacRoles.id })
+  if (inserted[0]) {
+    return inserted[0].id
+  }
+
+  const retried = await tx
+    .select({ id: rbacRoles.id })
+    .from(rbacRoles)
+    .where(and(eq(rbacRoles.name, roleName), isNull(rbacRoles.deletedAt)))
+    .limit(1)
+  if (!retried[0]) {
+    throw new Error(`Gagal memastikan role sistem '${roleName}'`)
+  }
+  return retried[0].id
+}
+
 export async function ensureRoleAssignment(
   tx: DbTransaction,
   userId: string,
   roleId: string,
   assignedBy: string | null
 ): Promise<void> {
-  const { userRoleAssignments } = await import('@/server/db/schema')
   const existing = await tx
     .select({ id: userRoleAssignments.id })
     .from(userRoleAssignments)

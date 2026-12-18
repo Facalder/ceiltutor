@@ -1,7 +1,7 @@
 import 'server-only'
 import { randomInt } from 'node:crypto'
 import { NotFoundError, ValidationError } from '@/server/api/errors'
-import { hashSecretValue } from '@/server/auth/crypto'
+import { hashSecretValue, verifySecretValue } from '@/server/auth/crypto'
 import type { RequestActorContext } from '@/server/auth/permissions'
 import { type DbExecutor, type DbTransaction, getDb } from '@/server/db'
 import { type AuditLogEntry, insertAuditLog } from '@/server/db/audit'
@@ -28,6 +28,7 @@ export interface LabSessionsServiceDeps {
   now: () => Date
   clampLimit: (requestedLimit?: number) => number
   hashSecret: (plain: string) => Promise<string>
+  verifySecret: (plain: string, hash: string) => Promise<boolean>
   generateNumericOtp: (length: number) => string
   getOtpConfig: () => LabOtpOperationalConfig
 }
@@ -48,6 +49,7 @@ export function getDefaultLabSessionsServiceDeps(): LabSessionsServiceDeps {
     now: () => new Date(),
     clampLimit: clampPageLimit,
     hashSecret: hashSecretValue,
+    verifySecret: verifySecretValue,
     generateNumericOtp: generateNumericOtpCode,
     getOtpConfig: () => {
       const env = getEnv()

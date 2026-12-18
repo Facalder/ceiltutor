@@ -21,3 +21,9 @@ Endpoint chat mahasiswa hanya mengembalikan payload minimal (`{ turnId, tutorRes
 ## Graceful Degradation
 
 Jika pemanggilan Gemini API timeout (>20 detik) atau terkena rate limit (`429`), backend mengembalikan error terstruktur tanpa menyimpan giliran rusak ke `chat_turns`, dan frontend menampilkan pesan ramah berbahasa Indonesia sambil mempertahankan teks input mahasiswa.
+
+## Filterisasi Feedback & Privasi Error Klien
+
+1. **Redaksi Pesan Teknis & Proxy (`normalizeApiError`):** Kesalahan `status >= 500` dan exception JavaScript (`CLIENT_ERROR`) wajib dinormalisasi ke pesan netral Bahasa Indonesia tanpa meneruskan pesan runtime mentah, HTML gateway, atau stack trace ke UI.
+2. **Pembatasan `requestId` (`Ref:` / `Referensi:`):** Fungsi `formatApiFeedback` dan `notifyApiError` hanya boleh menampilkan `requestId` ketika `status >= 500`; seluruh kesalahan klien/autentikasi `4xx` (`400`, `401`, `403`, `404`, `408`, `409`, `429`) dan error jaringan wajib menyembunyikan UUID referensi agar tidak membebani maupun membocorkan pelacakan internal kepada pengguna.
+3. **Pemisahan Pembersihan `401` vs Toast Global:** `makeQueryClient` memisahkan hook `onUnauthorized` (selalu membersihkan cache non-auth, me-reset sesi klien, dan menghapus draf `sessionStorage` pada `401`) dari `onError` toast global yang menghormati `meta.suppressGlobalErrorToast` (pada query maupun mutation) serta menekan toast `401` saat pengguna berada di `/login` atau melakukan logout sesi yang sudah berakhir.

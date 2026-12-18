@@ -1,6 +1,7 @@
 import 'server-only'
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, eq, gt, isNull, sql } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { clampPageLimit } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { account, labSessions, participantCredentials, user } from '@/server/db/schema'
 import type {
@@ -148,6 +149,40 @@ export const authRepository = {
       { requestId }
     )
     return rows[0] ?? null
+  },
+
+  async findOpenGateLabSessions(
+    now: Date,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<AuthLabSessionRecord[]> {
+    return await measureDbQuery(
+      'auth.findOpenGateLabSessions',
+      () =>
+        executor
+          .select({
+            id: labSessions.id,
+            code: labSessions.code,
+            targetCondition: labSessions.targetCondition,
+            accessGateCodeHash: labSessions.accessGateCodeHash,
+            otpExpiresAt: labSessions.otpExpiresAt,
+            isGateOpen: labSessions.isGateOpen,
+            isActive: labSessions.isActive,
+            startsAt: labSessions.startsAt,
+            endsAt: labSessions.endsAt
+          })
+          .from(labSessions)
+          .where(
+            and(
+              eq(labSessions.isActive, true),
+              eq(labSessions.isGateOpen, true),
+              gt(labSessions.otpExpiresAt, now),
+              isNull(labSessions.deletedAt)
+            )
+          )
+          .limit(clampPageLimit()),
+      { requestId }
+    )
   },
 
   async findActiveCredentialByUserId(

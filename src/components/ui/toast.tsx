@@ -43,7 +43,10 @@ function notifyApiError(
   if (!shouldReportGlobalApiError(error, options?.dedupeMs)) {
     return undefined
   }
-  const feedback = formatApiFeedback(error, options)
+  const feedback = formatApiFeedback(error, {
+    ...options,
+    includeRefInDescription: options?.includeRequestId ?? false
+  })
   if (feedback.severity === 'warning') {
     return notify.warning(feedback.title, feedback.description)
   }

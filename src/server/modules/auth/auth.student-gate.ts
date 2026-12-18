@@ -16,6 +16,18 @@ export interface StudentGateDeps {
   }
 }
 
+function isLabSessionInValidWindow(labSession: AuthLabSessionRecord, now: Date): boolean {
+  return (
+    labSession.isActive &&
+    labSession.isGateOpen &&
+    (!labSession.startsAt || labSession.startsAt <= now) &&
+    (!labSession.endsAt || labSession.endsAt > now) &&
+    labSession.accessGateCodeHash !== null &&
+    labSession.otpExpiresAt !== null &&
+    labSession.otpExpiresAt > now
+  )
+}
+
 async function findActiveStudentCandidate(
   deps: StudentGateDeps,
   nim: string,
@@ -37,57 +49,79 @@ async function findActiveStudentCandidate(
       failureReason: 'student_not_found',
       meta
     })
-    throw new UnauthorizedError('NIM, kode sesi, OTP, atau PIN tidak valid')
+    throw new UnauthorizedError('NIM, OTP sesi lab, atau PIN tidak valid')
   }
 
   return foundUser
+}
+
+async function findMatchingLabSession(
+  deps: StudentGateDeps,
+  params: {
+    labCode?: string
+    otp: string
+    now: Date
+    meta: AuthRequestMeta
+  }
+): Promise<{ matched: AuthLabSessionRecord | null; failedLabSessionId: string | null }> {
+  if (params.labCode) {
+    const labSession = await deps.repository.findLabSessionByCode(
+      params.labCode,
+      undefined,
+      params.meta.requestId ?? undefined
+    )
+    if (
+      labSession &&
+      isLabSessionInValidWindow(labSession, params.now) &&
+      (await deps.verifySecret(params.otp, labSession.accessGateCodeHash!))
+    ) {
+      return { matched: labSession, failedLabSessionId: null }
+    }
+    return { matched: null, failedLabSessionId: labSession?.id ?? null }
+  }
+
+  const openSessions = await deps.repository.findOpenGateLabSessions(
+    params.now,
+    undefined,
+    params.meta.requestId ?? undefined
+  )
+  for (const candidate of openSessions) {
+    if (
+      isLabSessionInValidWindow(candidate, params.now) &&
+      (await deps.verifySecret(params.otp, candidate.accessGateCodeHash!))
+    ) {
+      return { matched: candidate, failedLabSessionId: null }
+    }
+  }
+  return { matched: null, failedLabSessionId: null }
 }
 
 async function verifyLabOtpWindow(
   deps: StudentGateDeps,
   params: {
     user: AuthUserRecord
-    labCode: string
+    labCode?: string
     otp: string
     now: Date
     meta: AuthRequestMeta
   }
 ): Promise<AuthLabSessionRecord> {
-  const labSession = await deps.repository.findLabSessionByCode(
-    params.labCode,
-    undefined,
-    params.meta.requestId ?? undefined
-  )
-
-  const hasValidWindow =
-    labSession !== null &&
-    labSession.isActive &&
-    labSession.isGateOpen &&
-    (!labSession.startsAt || labSession.startsAt <= params.now) &&
-    (!labSession.endsAt || labSession.endsAt > params.now) &&
-    labSession.accessGateCodeHash !== null &&
-    labSession.otpExpiresAt !== null &&
-    labSession.otpExpiresAt > params.now
-
-  if (
-    !labSession ||
-    !hasValidWindow ||
-    !(await deps.verifySecret(params.otp, labSession.accessGateCodeHash!))
-  ) {
-    await logSessionAccess(deps.sessionRepository, {
-      userId: params.user.id,
-      nim: params.user.nim,
-      sessionId: null,
-      labSessionId: labSession?.id ?? null,
-      eventType: 'login_failed_otp',
-      success: false,
-      failureReason: 'invalid_or_expired_lab_otp',
-      meta: params.meta
-    })
-    throw new UnauthorizedError('Kode sesi lab atau OTP tidak valid atau sudah kedaluwarsa')
+  const { matched, failedLabSessionId } = await findMatchingLabSession(deps, params)
+  if (matched) {
+    return matched
   }
 
-  return labSession
+  await logSessionAccess(deps.sessionRepository, {
+    userId: params.user.id,
+    nim: params.user.nim,
+    sessionId: null,
+    labSessionId: failedLabSessionId,
+    eventType: 'login_failed_otp',
+    success: false,
+    failureReason: 'invalid_or_expired_lab_otp',
+    meta: params.meta
+  })
+  throw new UnauthorizedError('OTP sesi lab tidak valid atau sudah kedaluwarsa')
 }
 
 export async function verifyStudentPinCredential(
@@ -151,7 +185,7 @@ export async function verifyStudentPinCredential(
       failureReason: shouldLock ? 'pin_lockout_triggered' : 'invalid_pin',
       meta: params.meta
     })
-    throw new UnauthorizedError('NIM, kode sesi, OTP, atau PIN tidak valid')
+    throw new UnauthorizedError('NIM, OTP sesi lab, atau PIN tidak valid')
   }
 
   return credential.id
@@ -161,7 +195,7 @@ export async function resolveEligibleStudentAndLabGate(
   deps: StudentGateDeps,
   params: {
     nim: string
-    labCode: string
+    labCode?: string
     otp: string
     now: Date
     meta: AuthRequestMeta

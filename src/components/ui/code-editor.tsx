@@ -84,7 +84,7 @@ export function CodeEditor({
   savedValue,
   draftScope,
   draftEntityId,
-  userScope = 'anonymous',
+  userScope,
   autoRestoreDraft = false,
   warnUnsaved = false,
   onIncludeSnippet,

@@ -57,6 +57,7 @@ function createStaffSessionHarness() {
         updatedPasswords.push({ userId, passwordHash })
       },
       findLabSessionByCode: async () => null,
+      findOpenGateLabSessions: async () => [],
       findActiveCredentialByUserId: async () => null,
       createParticipantCredential: async () => ({ id: 'cred-1' }),
       incrementCredentialFailure: async () => ({ failedAttempts: 1, lockedUntil: null }),

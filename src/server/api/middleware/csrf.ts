@@ -1,9 +1,12 @@
 import 'server-only'
 import type { Context, MiddlewareHandler } from 'hono'
 import { csrf } from 'hono/csrf'
+import { ForbiddenError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
 import { getEnv } from '@/server/env'
 import { getPublicEnv } from '@/shared/env'
+
+const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 function addOriginIfValid(target: Set<string>, rawUrl: string): void {
   try {
@@ -21,7 +24,21 @@ function resolveAllowedOrigins(c: Context): Set<string> {
   return allowed
 }
 
-export const csrfProtectionMiddleware: MiddlewareHandler<AppEnv> = csrf({
+const baseCsrfMiddleware = csrf({
   origin: (origin, c) => resolveAllowedOrigins(c).has(origin),
   secFetchSite: 'same-origin'
 })
+
+export const csrfProtectionMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+  if (!SAFE_METHODS.has(c.req.method.toUpperCase())) {
+    const origin = c.req.header('origin')
+    if (origin !== undefined && !resolveAllowedOrigins(c).has(origin)) {
+      throw new ForbiddenError('Permintaan lintas origin tidak diizinkan')
+    }
+    const secFetchSite = c.req.header('sec-fetch-site')
+    if (secFetchSite !== undefined && secFetchSite !== 'same-origin') {
+      throw new ForbiddenError('Permintaan lintas situs tidak diizinkan')
+    }
+  }
+  return await baseCsrfMiddleware(c, next)
+}

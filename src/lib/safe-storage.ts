@@ -1,5 +1,5 @@
 const DRAFT_KEY_PREFIX = 'ceiltutor:draft:v1:'
-const DEFAULT_TTL_MS = 48 * 60 * 60 * 1000
+const DEFAULT_TTL_MS = 4 * 60 * 60 * 1000
 
 export interface StoredDraftRecord {
   value: string
@@ -32,6 +32,10 @@ export function subscribeDraftStorage(key: string, listener: () => void): () => 
   set.add(listener)
 
   const handleStorage = (event: StorageEvent) => {
+    const draftStorage = getDraftStorage()
+    if (draftStorage && event.storageArea !== draftStorage) {
+      return
+    }
     if (event.key === null || event.key === key) {
       listener()
     }
@@ -51,15 +55,27 @@ export function subscribeDraftStorage(key: string, listener: () => void): () => 
   }
 }
 
-function getLocalStorage(): Storage | null {
+function readWindowStorage(kind: 'sessionStorage' | 'localStorage'): Storage | null {
   if (typeof window === 'undefined') {
     return null
   }
   try {
-    return window.localStorage
+    return window[kind] ?? null
   } catch {
     return null
   }
+}
+
+function getDraftStorage(): Storage | null {
+  return readWindowStorage('sessionStorage')
+}
+
+export function isValidDraftUserScope(userScope: string | undefined): boolean {
+  if (!userScope) {
+    return false
+  }
+  const normalized = userScope.trim().toLowerCase()
+  return normalized.length > 0 && normalized !== 'anonymous'
 }
 
 export function buildDraftStorageKey(userScope: string, scope: string, entityId: string): string {
@@ -83,7 +99,7 @@ export function readStoredDraft(
   ttlMs: number = DEFAULT_TTL_MS,
   now: number = Date.now()
 ): StoredDraftRecord | null {
-  const storage = getLocalStorage()
+  const storage = getDraftStorage()
   if (!storage) {
     return null
   }
@@ -119,7 +135,7 @@ export function readStoredDraftSnapshot(
   key: string,
   ttlMs: number = DEFAULT_TTL_MS
 ): StoredDraftRecord | null {
-  const storage = getLocalStorage()
+  const storage = getDraftStorage()
   if (!storage) {
     return null
   }
@@ -143,7 +159,7 @@ export function readStoredDraftSnapshot(
 }
 
 export function writeStoredDraft(key: string, record: StoredDraftRecord): boolean {
-  const storage = getLocalStorage()
+  const storage = getDraftStorage()
   if (!storage) {
     return false
   }
@@ -159,7 +175,7 @@ export function writeStoredDraft(key: string, record: StoredDraftRecord): boolea
 }
 
 export function removeStoredDraft(key: string): void {
-  const storage = getLocalStorage()
+  const storage = getDraftStorage()
   if (!storage) {
     return
   }
@@ -174,7 +190,7 @@ export function pruneExpiredDrafts(
   ttlMs: number = DEFAULT_TTL_MS,
   now: number = Date.now()
 ): number {
-  const storage = getLocalStorage()
+  const storage = getDraftStorage()
   if (!storage) {
     return 0
   }
@@ -200,22 +216,42 @@ export function pruneExpiredDrafts(
   return removed
 }
 
-export function clearUserDrafts(userScope: string): void {
-  const storage = getLocalStorage()
+function removeKeysByPrefix(storage: Storage | null, prefix: string): string[] {
   if (!storage) {
-    return
+    return []
   }
-  const userPrefix = `${DRAFT_KEY_PREFIX}${userScope.trim() || 'anonymous'}:`
+  const removedKeys: string[] = []
   try {
-    const keys: string[] = []
     for (let index = 0; index < storage.length; index += 1) {
       const key = storage.key(index)
-      if (key?.startsWith(userPrefix)) {
-        keys.push(key)
+      if (key?.startsWith(prefix)) {
+        removedKeys.push(key)
       }
     }
-    for (const key of keys) {
+    for (const key of removedKeys) {
       storage.removeItem(key)
+      draftSnapshotCache.delete(key)
     }
-  } catch {}
+  } catch {
+    return removedKeys
+  }
+  return removedKeys
+}
+
+export function clearUserDrafts(userScope: string): void {
+  const userPrefix = `${DRAFT_KEY_PREFIX}${userScope.trim() || 'anonymous'}:`
+  const removed = removeKeysByPrefix(getDraftStorage(), userPrefix)
+  removeKeysByPrefix(readWindowStorage('localStorage'), userPrefix)
+  for (const key of removed) {
+    notifyDraftKey(key)
+  }
+}
+
+export function clearAllDrafts(): void {
+  const removed = removeKeysByPrefix(getDraftStorage(), DRAFT_KEY_PREFIX)
+  removeKeysByPrefix(readWindowStorage('localStorage'), DRAFT_KEY_PREFIX)
+  draftSnapshotCache.clear()
+  for (const key of removed) {
+    notifyDraftKey(key)
+  }
 }

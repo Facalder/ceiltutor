@@ -3,8 +3,10 @@ import { formatCodeText, normalizeCodeWhitespace } from '@/components/ui/code-ed
 import { resolveCodeLineVariant } from '@/components/ui/pre'
 import {
   buildDraftStorageKey,
+  clearAllDrafts,
   clearUserDrafts,
   hashDraftContent,
+  isValidDraftUserScope,
   pruneExpiredDrafts,
   readStoredDraft,
   removeStoredDraft,
@@ -39,9 +41,10 @@ describe('safe-storage draft persistence', () => {
   const originalWindow = globalThis.window
 
   beforeEach(() => {
+    const sessionStorage = createMemoryStorage()
     const localStorage = createMemoryStorage()
     Object.defineProperty(globalThis, 'window', {
-      value: { localStorage },
+      value: { sessionStorage, localStorage },
       configurable: true
     })
   })
@@ -78,6 +81,7 @@ describe('safe-storage draft persistence', () => {
 
     expect(readStoredDraft(keyA, 60_000, 2000)).toBeNull()
     expect(readStoredDraft(keyB, 60_000, 2000)?.value).toBe('package main // B')
+    expect(globalThis.window.localStorage.length).toBe(0)
   })
 
   it('menghapus draf yang kedaluwarsa dan payload korup', () => {
@@ -95,7 +99,7 @@ describe('safe-storage draft persistence', () => {
       savedAt: 9500,
       baseHash: hashDraftContent('')
     })
-    globalThis.window.localStorage.setItem(corruptKey, '{broken-json')
+    globalThis.window.sessionStorage.setItem(corruptKey, '{broken-json')
 
     const pruned = pruneExpiredDrafts(5000, 10000)
 
@@ -105,6 +109,28 @@ describe('safe-storage draft persistence', () => {
 
     removeStoredDraft(validKey)
     expect(readStoredDraft(validKey, 5000, 10000)).toBeNull()
+  })
+
+  it('menolak userScope anonymous dan membersihkan seluruh draf session/legacy saat clearAllDrafts', () => {
+    expect(isValidDraftUserScope(undefined)).toBe(false)
+    expect(isValidDraftUserScope('')).toBe(false)
+    expect(isValidDraftUserScope('anonymous')).toBe(false)
+    expect(isValidDraftUserScope(' Anonymous ')).toBe(false)
+    expect(isValidDraftUserScope('user-123')).toBe(true)
+
+    const sessionKey = buildDraftStorageKey('user-123', 'tutor', 'p1')
+    writeStoredDraft(sessionKey, {
+      value: 'draft in sessionStorage',
+      savedAt: 1000,
+      baseHash: hashDraftContent('')
+    })
+    globalThis.window.localStorage.setItem(sessionKey, '{"value":"legacy"}')
+
+    clearAllDrafts()
+
+    expect(readStoredDraft(sessionKey, 60_000, 2000)).toBeNull()
+    expect(globalThis.window.sessionStorage.length).toBe(0)
+    expect(globalThis.window.localStorage.getItem(sessionKey)).toBeNull()
   })
 })
 

@@ -3,22 +3,35 @@ import { type ApiClientError, normalizeApiError } from '@/shared/api-error'
 import { getPublicEnv } from '@/shared/env'
 
 export interface QueryClientOptions {
-  onError?: (error: ApiClientError) => void
+  onError?: (error: ApiClientError, client: QueryClient) => void
+  onUnauthorized?: (error: ApiClientError, client: QueryClient) => void
 }
 
 export function makeQueryClient(options?: QueryClientOptions): QueryClient {
   const env = getPublicEnv()
-  const handleError = (error: unknown) => {
+  const handleFailure = (
+    error: unknown,
+    activeClient: QueryClient,
+    suppressGlobalErrorToast: boolean
+  ) => {
     const normalized = normalizeApiError(error)
-    options?.onError?.(normalized)
+    if (normalized.isUnauthorized) {
+      options?.onUnauthorized?.(normalized, activeClient)
+    }
+    if (suppressGlobalErrorToast) {
+      return
+    }
+    options?.onError?.(normalized, activeClient)
   }
 
-  return new QueryClient({
+  const client: QueryClient = new QueryClient({
     queryCache: new QueryCache({
-      onError: handleError
+      onError: (error, query) =>
+        handleFailure(error, client, query.meta?.suppressGlobalErrorToast === true)
     }),
     mutationCache: new MutationCache({
-      onError: handleError
+      onError: (error, _variables, _context, mutation) =>
+        handleFailure(error, client, mutation.meta?.suppressGlobalErrorToast === true)
     }),
     defaultOptions: {
       queries: {
@@ -34,4 +47,6 @@ export function makeQueryClient(options?: QueryClientOptions): QueryClient {
       }
     }
   })
+
+  return client
 }

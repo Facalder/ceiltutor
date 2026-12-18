@@ -38,10 +38,10 @@ Karena alur CeilTutor memiliki mekanisme eksperimen yang tidak umum bagi penggun
 
 ### A. Gerbang Masuk & Autentikasi (`/` & `(auth)`)
 
-- **Konteks Tidak Familiar:** Mahasiswa login menggunakan **4 faktor sekaligus** (`nim`, `labCode`, `otp` lab berbatas waktu, `pin` 6 digit) serta alur **Aktivasi PIN pertama kali**, berbeda dari login Staf/Peneliti (`email` + `password`).
+- **Konteks Tidak Familiar:** Mahasiswa login menggunakan **3 faktor** (`nim`, `otp` lab berbatas waktu, `pin` 6 digit — dengan kompatibilitas opsional `labCode`) serta alur **Aktivasi PIN pertama kali**, berbeda dari login Staf/Peneliti (`email` + `password`).
 - **Keputusan Layout:**
   - Pisahkan tab/rute login **Mahasiswa Lab** vs **Staf / Peneliti** dengan tegas.
-  - Kelompokkan form mahasiswa menjadi dua blok visual jelas: _Sesi Lab (Kode Lab + OTP)_ dan _Identitas Pribadi (NIM + PIN 6 digit)_, disertai switch jelas ke form _Aktivasi PIN Pertama Kali_.
+  - Susun form mahasiswa dengan **Aktivasi PIN Peserta** sebagai tampilan bawaan (karena peserta baru belum memiliki PIN): _NIM Peserta_ + _OTP Gerbang Lab_ berdampingan di atas _PIN Pribadi (6 digit)_ + _Konfirmasi PIN_, disertai tombol switch cepat ke **Masuk dengan PIN** serta aksi alih mode otomatis pada error `403` (belum aktivasi) maupun `409` (PIN sudah aktif).
   - Gunakan `inputmode="numeric"` untuk OTP/PIN, jangan blokir `paste`, dan tampilkan pesan error **Anti-Oracle** (tidak membocorkan eksistensi akun atau status `banned` sebelum OTP lab tervalidasi).
   - Saat terkena `login_blocked_active_session`, tampilkan instruksi operasional jelas untuk menghubungi moderator lab guna membuka kunci sesi.
 
@@ -190,6 +190,7 @@ Seluruh referensi gaya CSS wajib berasal dari **Tailwind CSS v4** dengan pengelo
 
 - **Bahasa Indonesia Operasional yang Spesifik:** Gunakan kalimat aktif dan label aksi spesifik (_"Kirim ke Tutor"_, _"Selesaikan Sesi Soal"_, _"Simpan Rating"_, _"Buka Kunci Sesi"_), bukan kata generik (_"Lanjutkan"_, _"Submit"_). Gunakan `…` (karakter elipsis) pada placeholder & status loading (_"Memuat sesi…"_).
 - **3 State Wajib pada Setiap View Data:** Setiap komponen/halaman yang menampilkan data wajib memiliki **Empty State** (menjelaskan sebab + aksi berikutnya), **Loading State** (kontekstual, tidak berkedip kasar), dan **Error State** (menjelaskan masalah + tombol coba ulang).
+- **Higiene Notifikasi Toast & Alert Error:** Pesan umpan balik (`formatApiFeedback` / `notifyApiError` / `FormErrorAlert`) wajib ringkas, berorientasi aksi, serta tidak mengulang makna yang sama antara judul dan deskripsi. Dilarang menampilkan UUID `Ref:` / `Referensi:` maupun pesan teknis mentah pada kesalahan `4xx` atau toast rutin (`requestId` hanya untuk kegagalan server `>= 500`), dan probe sesi latar belakang atau status `401` di `/login` wajib membersihkan state secara senyap tanpa toast error merah.
 - **Verifikasi Wajib Sebelum Selesai:**
   1. Preview setiap komponen UI baru/dimodifikasi di **Ladle** (`bun run ui:build`) pada mode **Light** dan **Dark**.
   2. Jalankan `bun run format:check`, `bun run lint`, `bun run typecheck`, `bun run check:rules`, dan `bun run build`.

@@ -75,6 +75,9 @@ Selain 20 tanda di atas, terapkan aturan berikut untuk mencegah _app slop_ dan _
    - **Dilarang memakai tag `<hr>`** (diverifikasi otomatis oleh `bun run check:rules`) dan dilarang memasang garis pemisah (`Separator`, border berulang) di antara seksi halaman, di dalam `Card`, maupun di setiap baris daftar panjang.
    - Gunakan 6 teknik pemisah alami: (1) **Whitespace** (jarak intra-grup `~16px` vs antar-seksi `48–64px`), (2) **Kontras Latar Halus** (`bg-background` vs `bg-surface`), (3) **Hierarki Tipografi** pada heading seksi, (4) **Kontainer/Card Borderless** (`Card variant="borderless"`), (5) **Zebra Striping** (`Table striped` / `.zebra-rows` latar `3–5%` pada tabel/daftar padat), dan (6) **Alignment Grid Konsisten**.
    - Garis pemisah (`Separator` atau border `1px`) hanya diizinkan secara hemat pada menu dropdown/popover sempit, batas footer dengan latar sama, atau ruang ponsel/split-pane yang sangat padat data.
+7. **Higiene Pesan Error & Anti-Kebocoran Diagnostik:**
+   - **Dilarang menempelkan UUID `(Ref: ...)` / `Referensi:`** pada toast atau alert error `4xx` (`400`, `401`, `403`, `404`, `409`, `429`) dan dilarang mengulang kalimat yang sama antara judul dan deskripsi error (misal `"Sesi berakhir"` + `"Sesi ... telah berakhir"`).
+   - **Dilarang membocorkan pesan exception JS mentah** (`TypeError`, `JSON.parse`, proxy HTML) atau mengagetkan pengguna dengan toast merah `"Sesi berakhir"` saat berada di halaman `/login` maupun dari sinkronisasi sesi latar belakang.
 
 ---
 
