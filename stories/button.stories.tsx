@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { ButtonGroup, ButtonGroupSeparator, ButtonGroupText } from '@/components/ui/button-group'
 import { Spinner } from '@/components/ui/spinner'
+import { ThemeToggle } from '@/components/ui/theme-toggle'
 import { Toggle } from '@/components/ui/toggle'
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
 
@@ -34,6 +35,7 @@ export const Variants: Story = () => (
       <Button size="icon" aria-label="Kirim pesan">
         <PaperPlaneTiltIcon />
       </Button>
+      <ThemeToggle />
       <Button disabled>
         <Spinner data-icon="inline-start" />
         Memproses…

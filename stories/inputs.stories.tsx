@@ -55,6 +55,7 @@ const problemOptions = ['Bug Binary Search', 'NullPointerException Handler', 'De
 
 export const AllControls: Story = () => {
   const [pin, setPin] = React.useState('123456')
+  const [maskedPin, setMaskedPin] = React.useState('482910')
   const [gateOpen, setGateOpen] = React.useState(true)
   const [agree, setAgree] = React.useState(false)
   const [ratingClass, setRatingClass] = React.useState('exact_match')
@@ -92,6 +93,27 @@ export const AllControls: Story = () => {
           <FieldLabel htmlFor="pin-otp">PIN 6 Digit</FieldLabel>
           <InputOTP id="pin-otp" maxLength={6} value={pin} onChange={setPin}>
             <InputOTPGroup>
+              <InputOTPSlot index={0} />
+              <InputOTPSlot index={1} />
+              <InputOTPSlot index={2} />
+              <InputOTPSlot index={3} />
+              <InputOTPSlot index={4} />
+              <InputOTPSlot index={5} />
+            </InputOTPGroup>
+          </InputOTP>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="pin-otp-masked">PIN 6 Digit Tersembunyi</FieldLabel>
+          <InputOTP
+            id="pin-otp-masked"
+            maxLength={6}
+            masked
+            containerClassName="w-full"
+            value={maskedPin}
+            onChange={setMaskedPin}
+          >
+            <InputOTPGroup variant="separated">
               <InputOTPSlot index={0} />
               <InputOTPSlot index={1} />
               <InputOTPSlot index={2} />
