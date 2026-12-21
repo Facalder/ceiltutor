@@ -61,6 +61,7 @@ export interface AuthAdapter {
   issueSessionForUser(input: {
     userId: string
     labSessionId: string | null
+    expiresAt?: Date | null
     deviceFingerprint?: string
     clientLabel?: string
     ipAddress?: string | null
@@ -78,6 +79,7 @@ export const authAdapter: AuthAdapter = {
       body: {
         userId: input.userId,
         labSessionId: input.labSessionId,
+        expiresAt: input.expiresAt ? input.expiresAt.toISOString() : null,
         deviceFingerprint: input.deviceFingerprint ?? null,
         clientLabel: input.clientLabel ?? null,
         ipAddress: input.ipAddress ?? null,
@@ -118,19 +120,19 @@ export const authAdapter: AuthAdapter = {
 
   async getSessionFromHeaders(headers) {
     const auth = getAuth()
-    const raw = await auth.api.getSession({
-      headers,
-      query: {
-        disableRefresh: true
-      }
-    })
+    const raw = (await auth.api.resolveAuthSession({
+      headers
+    })) as {
+      session?: Record<string, unknown>
+      user?: Record<string, unknown>
+    } | null
 
     if (!raw?.session || !raw?.user) {
       return null
     }
 
-    const sessionRecord = raw.session as unknown as Record<string, unknown>
-    const userRecord = raw.user as unknown as Record<string, unknown>
+    const sessionRecord = raw.session
+    const userRecord = raw.user
 
     return {
       session: {

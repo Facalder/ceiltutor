@@ -8,6 +8,7 @@ import type {
 } from '@/server/db/schema'
 import type { AuthSessionResponseDto, LogoutResponseDto } from '@/shared/auth'
 import type { SessionAccessEventType, UserRole } from '@/shared/constants'
+import type { authSessionRepository } from './auth.session.repository'
 
 export interface AuthRequestMeta {
   ipAddress: string | null
@@ -55,7 +56,18 @@ export type AuthCredentialRecord = Pick<
 export type AuthOpenSessionRecord = Pick<
   typeof session.$inferSelect,
   'id' | 'userId' | 'expiresAt' | 'isRevoked'
->
+> & {
+  labSessionId?: string | null
+  labSessionIsActive?: boolean | null
+  labSessionEndsAt?: Date | null
+  labSessionDeletedAt?: Date | null
+}
+
+export interface LabSessionExpiryStatusRecord {
+  isActive: boolean
+  endsAt: Date | null
+  deletedAt: Date | null
+}
 
 export type SessionAccessLogInput = Pick<
   typeof sessionAccessLogs.$inferInsert,
@@ -107,4 +119,11 @@ export interface AuthCookieActionResult {
 export interface AuthLogoutActionResult {
   payload: LogoutResponseDto
   setCookieHeaders: string[]
+}
+
+export type AuthSessionRepositoryContract = Omit<
+  typeof authSessionRepository,
+  'findLabSessionExpiryStatus'
+> & {
+  findLabSessionExpiryStatus?: (typeof authSessionRepository)['findLabSessionExpiryStatus']
 }

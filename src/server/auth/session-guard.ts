@@ -80,6 +80,24 @@ export interface SessionGuardDeps {
     resolved: BetterAuthResolvedSession,
     meta: AuthRequestMeta
   ) => Promise<AuthSessionResponseDto>
+  clearSessionCookies?: (headers: Headers) => Promise<string[]>
+}
+
+async function clearStaleCookieIfPresent(
+  c: Context<AppEnv>,
+  deps: SessionGuardDeps
+): Promise<void> {
+  if (!deps.clearSessionCookies || !deps.hasSessionCookie(c.req.raw.headers)) {
+    return
+  }
+  try {
+    const cookies = await deps.clearSessionCookies(c.req.raw.headers)
+    for (const cookie of cookies) {
+      c.header('Set-Cookie', cookie, { append: true })
+    }
+  } catch {
+    return
+  }
 }
 
 export function createSessionGuards(customDeps?: Partial<SessionGuardDeps>) {
@@ -87,6 +105,9 @@ export function createSessionGuards(customDeps?: Partial<SessionGuardDeps>) {
     hasSessionCookie: (headers) => Boolean(getSessionCookie(headers)),
     getSessionFromHeaders: (headers) => authAdapter.getSessionFromHeaders(headers),
     verifyActiveSession: (resolved, meta) => authService.verifyActiveSession(resolved, meta),
+    clearSessionCookies: customDeps?.getSessionFromHeaders
+      ? undefined
+      : (headers) => authAdapter.clearSessionCookies(headers),
     ...customDeps
   }
 
@@ -116,13 +137,19 @@ export function createSessionGuards(customDeps?: Partial<SessionGuardDeps>) {
       return
     }
 
-    const resolved = await deps.getSessionFromHeaders(c.req.raw.headers)
-    if (!resolved) {
-      throw new UnauthorizedError()
+    try {
+      const resolved = await deps.getSessionFromHeaders(c.req.raw.headers)
+      if (!resolved) {
+        throw new UnauthorizedError()
+      }
+
+      const verified = await deps.verifyActiveSession(resolved, extractAuthRequestMeta(c))
+      applySessionContext(c, verified)
+    } catch (error) {
+      await clearStaleCookieIfPresent(c, deps)
+      throw error
     }
 
-    const verified = await deps.verifyActiveSession(resolved, extractAuthRequestMeta(c))
-    applySessionContext(c, verified)
     await next()
   }
 

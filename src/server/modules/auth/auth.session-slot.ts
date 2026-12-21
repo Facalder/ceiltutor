@@ -1,24 +1,16 @@
 import 'server-only'
-import {
-  ConflictError,
-  ForbiddenError,
-  isUniqueConstraintError,
-  UnauthorizedError
-} from '@/server/api/errors'
-import type { AuthAdapter, BetterAuthResolvedSession } from '@/server/auth/adapter'
-import type { AuthSessionResponseDto, LogoutResponseDto } from '@/shared/auth'
-import { isUserCurrentlyBanned, toAuthSessionResponseDto } from './auth.mapper'
-import type { authSessionRepository } from './auth.session.repository'
+import { ConflictError, isUniqueConstraintError } from '@/server/api/errors'
+import type { AuthAdapter } from '@/server/auth/adapter'
+import { toAuthSessionResponseDto } from './auth.mapper'
 import type {
   AccessLogParams,
   AuthCookieActionResult,
-  AuthLogoutActionResult,
+  AuthOpenSessionRecord,
   AuthRequestMeta,
+  AuthSessionRepositoryContract,
   AuthUserRecord,
   SessionAccessLogInput
 } from './auth.types'
-
-type SessionRepo = typeof authSessionRepository
 
 export function buildAccessLogEntry(params: AccessLogParams): SessionAccessLogInput {
   return {
@@ -38,7 +30,7 @@ export function buildAccessLogEntry(params: AccessLogParams): SessionAccessLogIn
 }
 
 export async function logSessionAccess(
-  sessionRepository: SessionRepo,
+  sessionRepository: AuthSessionRepositoryContract,
   params: AccessLogParams
 ): Promise<void> {
   await sessionRepository.insertSessionAccessLogs(
@@ -48,8 +40,53 @@ export async function logSessionAccess(
   )
 }
 
+export function isLabWindowEnded(
+  status: { isActive: boolean | null; endsAt: Date | null; deletedAt: Date | null },
+  now: Date
+): boolean {
+  if (status.deletedAt !== null) {
+    return true
+  }
+  if (status.isActive === false) {
+    return true
+  }
+  return status.endsAt !== null && status.endsAt <= now
+}
+
+export function resolveStudentSessionExpiresAt(
+  now: Date,
+  labEndsAt: Date | null,
+  sessionTtlSeconds?: number
+): Date | null {
+  if (!labEndsAt) {
+    return null
+  }
+  if (sessionTtlSeconds === undefined) {
+    return labEndsAt
+  }
+  const defaultExpiresAt = new Date(now.getTime() + sessionTtlSeconds * 1000)
+  return labEndsAt.getTime() < defaultExpiresAt.getTime() ? labEndsAt : null
+}
+
+function isOpenSessionExpired(item: AuthOpenSessionRecord, now: Date): boolean {
+  if (item.expiresAt <= now) {
+    return true
+  }
+  if (!item.labSessionId) {
+    return false
+  }
+  return isLabWindowEnded(
+    {
+      isActive: item.labSessionIsActive ?? null,
+      endsAt: item.labSessionEndsAt ?? null,
+      deletedAt: item.labSessionDeletedAt ?? null
+    },
+    now
+  )
+}
+
 export async function prepareSingleSessionSlot(
-  sessionRepository: SessionRepo,
+  sessionRepository: AuthSessionRepositoryContract,
   params: {
     user: AuthUserRecord
     labSessionId: string | null
@@ -67,11 +104,10 @@ export async function prepareSingleSessionSlot(
     return
   }
 
-  const expiredIds = openSessions
-    .filter((item) => item.expiresAt <= params.now)
-    .map((item) => item.id)
+  const expiredSessions = openSessions.filter((item) => isOpenSessionExpired(item, params.now))
+  const expiredIds = expiredSessions.map((item) => item.id)
   const activeIds = openSessions
-    .filter((item) => item.expiresAt > params.now)
+    .filter((item) => !isOpenSessionExpired(item, params.now))
     .map((item) => item.id)
 
   if (expiredIds.length > 0) {
@@ -84,12 +120,12 @@ export async function prepareSingleSessionSlot(
       params.meta.requestId ?? undefined
     )
     await sessionRepository.insertSessionAccessLogs(
-      expiredIds.map((id) =>
+      expiredSessions.map((item) =>
         buildAccessLogEntry({
           userId: params.user.id,
           nim: params.user.nim,
-          sessionId: id,
-          labSessionId: params.labSessionId,
+          sessionId: item.id,
+          labSessionId: item.labSessionId ?? params.labSessionId,
           eventType: 'session_expired',
           success: true,
           failureReason: null,
@@ -148,10 +184,12 @@ export async function prepareSingleSessionSlot(
 }
 
 export async function issueAndAuditSession(
-  deps: { adapter: AuthAdapter; sessionRepository: SessionRepo },
+  deps: { adapter: AuthAdapter; sessionRepository: AuthSessionRepositoryContract },
   params: {
     user: AuthUserRecord
     labSessionId: string | null
+    allowReplaceActive?: boolean
+    expiresAt?: Date | null
     deviceFingerprint?: string
     clientLabel?: string
     meta: AuthRequestMeta
@@ -163,6 +201,7 @@ export async function issueAndAuditSession(
     issued = await deps.adapter.issueSessionForUser({
       userId: params.user.id,
       labSessionId: params.labSessionId,
+      expiresAt: params.expiresAt,
       deviceFingerprint: params.deviceFingerprint,
       clientLabel: params.clientLabel,
       ipAddress: params.meta.ipAddress,
@@ -172,7 +211,9 @@ export async function issueAndAuditSession(
   } catch (error) {
     if (isUniqueConstraintError(error)) {
       throw new ConflictError(
-        'Akun Anda masih memiliki sesi aktif di perangkat lain. Hubungi moderator untuk melepas kunci sesi.'
+        params.allowReplaceActive
+          ? 'Login bersamaan terdeteksi, silakan coba masuk kembali.'
+          : 'Akun Anda masih memiliki sesi aktif di perangkat lain. Hubungi moderator untuk melepas kunci sesi.'
       )
     }
     throw error
@@ -198,83 +239,4 @@ export async function issueAndAuditSession(
     }),
     setCookieHeaders: issued.setCookieHeaders
   }
-}
-
-export async function validateAndTouchResolvedSession(
-  sessionRepository: SessionRepo,
-  params: {
-    resolved: BetterAuthResolvedSession
-    meta: AuthRequestMeta
-    now: Date
-    lastSeenThrottleSeconds: number
-  }
-): Promise<AuthSessionResponseDto> {
-  const { resolved, meta, now } = params
-  if (resolved.user.deletedAt !== null) {
-    throw new UnauthorizedError('Sesi autentikasi tidak valid atau akun telah dihapus')
-  }
-  if (isUserCurrentlyBanned(resolved.user, now)) {
-    throw new ForbiddenError('Akun Anda sedang dinonaktifkan')
-  }
-  if (resolved.session.isRevoked || resolved.session.expiresAt <= now) {
-    throw new UnauthorizedError('Sesi autentikasi telah berakhir atau dicabut')
-  }
-
-  const throttleMs = params.lastSeenThrottleSeconds * 1000
-  const lastSeenTime = resolved.session.lastSeenAt?.getTime() ?? 0
-  const pathChanged = meta.requestPath !== null && meta.requestPath !== resolved.session.lastPath
-  const shouldTouch = now.getTime() - lastSeenTime >= throttleMs || pathChanged
-
-  let effectiveLastSeen = resolved.session.lastSeenAt ?? now
-  if (shouldTouch) {
-    await sessionRepository.touchSessionLastSeen(
-      resolved.session.id,
-      now,
-      meta.requestPath,
-      undefined,
-      meta.requestId ?? undefined
-    )
-    effectiveLastSeen = now
-  }
-
-  return toAuthSessionResponseDto(resolved.user, {
-    id: resolved.session.id,
-    labSessionId: resolved.session.labSessionId,
-    expiresAt: resolved.session.expiresAt,
-    lastSeenAt: effectiveLastSeen
-  })
-}
-
-export async function revokeAndClearSession(
-  deps: { adapter: AuthAdapter; sessionRepository: SessionRepo },
-  params: {
-    sessionId: string
-    userId: string
-    labSessionId: string | null
-    now: Date
-    meta: AuthRequestMeta
-    headers: Headers
-  }
-): Promise<AuthLogoutActionResult> {
-  await deps.sessionRepository.revokeSessionsByIds(
-    [params.sessionId],
-    params.now,
-    'logout',
-    params.userId,
-    undefined,
-    params.meta.requestId ?? undefined
-  )
-  await logSessionAccess(deps.sessionRepository, {
-    userId: params.userId,
-    nim: null,
-    sessionId: params.sessionId,
-    labSessionId: params.labSessionId,
-    eventType: 'logout',
-    success: true,
-    failureReason: null,
-    meta: params.meta
-  })
-  const setCookieHeaders = await deps.adapter.clearSessionCookies(params.headers)
-  const payload: LogoutResponseDto = { loggedOut: true }
-  return { payload, setCookieHeaders }
 }
