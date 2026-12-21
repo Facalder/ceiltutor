@@ -213,6 +213,44 @@ export function createCeilTutorEditorTheme(): Extension {
       cursor: 'pointer',
       fontSize: '1rem',
       paddingInline: '0.375rem'
+    },
+    '.cm-tooltip': {
+      backgroundColor: 'var(--popover)',
+      color: 'var(--popover-foreground)',
+      border: '1px solid var(--border)',
+      borderRadius: 'var(--radius-xl)',
+      boxShadow: '0 8px 24px -4px rgb(0 0 0 / 0.18)',
+      overflow: 'hidden'
+    },
+    '.cm-tooltip.cm-tooltip-autocomplete > ul': {
+      fontFamily: 'var(--font-mono)',
+      fontSize: '0.8125rem',
+      maxHeight: '14rem',
+      minWidth: '12rem',
+      padding: '0.25rem'
+    },
+    '.cm-tooltip-autocomplete ul li': {
+      borderRadius: 'var(--radius-lg)',
+      padding: '0.25rem 0.5rem',
+      display: 'flex',
+      alignItems: 'center',
+      gap: '0.375rem'
+    },
+    '.cm-tooltip-autocomplete ul li[aria-selected]': {
+      backgroundColor: 'var(--accent)',
+      color: 'var(--accent-foreground)'
+    },
+    '.cm-completionMatchedText': {
+      color: 'var(--primary)',
+      fontWeight: '600',
+      textDecoration: 'none'
+    },
+    '.cm-completionDetail': {
+      color: 'var(--muted-foreground)',
+      fontFamily: 'var(--font-sans)',
+      fontSize: '0.75rem',
+      fontStyle: 'normal',
+      marginInlineStart: 'auto'
     }
   })
 

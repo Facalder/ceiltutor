@@ -74,7 +74,7 @@ function BreadcrumbSeparator({ children, className, ...props }: React.ComponentP
       className={cn('[&>svg]:size-3.5', className)}
       {...props}
     >
-      {children ?? <CaretRightIcon weight="duotone" />}
+      {children ?? <CaretRightIcon color="var(--primary)" weight="duotone" />}
     </li>
   )
 }
@@ -88,7 +88,7 @@ function BreadcrumbEllipsis({ className, ...props }: React.ComponentProps<'span'
       className={cn('flex size-5 items-center justify-center [&>svg]:size-4', className)}
       {...props}
     >
-      <DotsThreeIcon weight="duotone" />
+      <DotsThreeIcon color="var(--primary)" weight="duotone" />
       <span className="sr-only">Lainnya</span>
     </span>
   )

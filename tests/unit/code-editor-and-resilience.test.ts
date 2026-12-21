@@ -1,5 +1,8 @@
+import { EditorState } from '@codemirror/state'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { formatCodeText, normalizeCodeWhitespace } from '@/components/ui/code-editor/code-format'
+import { resolveAutocompleteExtensions } from '@/components/ui/code-editor/codemirror-autocomplete'
+import { resolveLanguageExtensions } from '@/components/ui/code-editor/codemirror-extensions'
 import { resolveCodeLineVariant } from '@/components/ui/pre'
 import {
   buildDraftStorageKey,
@@ -177,5 +180,36 @@ describe('code-format dan pre line variant', () => {
     expect(resolveCodeLineVariant(3, sets)).toBe('added')
     expect(resolveCodeLineVariant(4, sets)).toBe('highlighted')
     expect(resolveCodeLineVariant(5, sets)).toBe('removed')
+  })
+
+  it('mengaktifkan autocomplete non-AI hanya saat enableAutocomplete=true dan tidak readOnly', () => {
+    expect(
+      resolveAutocompleteExtensions({ enabled: false, language: 'go', readOnly: false })
+    ).toEqual([])
+    expect(
+      resolveAutocompleteExtensions({ enabled: true, language: 'go', readOnly: true })
+    ).toEqual([])
+    expect(
+      resolveAutocompleteExtensions({ enabled: true, language: 'json', readOnly: false })
+    ).toEqual([])
+
+    const goState = EditorState.create({
+      doc: 'package main\nfunc sum() {\n\tfor \n}',
+      extensions: [
+        resolveLanguageExtensions('go'),
+        resolveAutocompleteExtensions({ enabled: true, language: 'go', readOnly: false })
+      ]
+    })
+    expect(goState.facet(EditorState.languageData).length).toBeGreaterThan(0)
+
+    const javaState = EditorState.create({
+      doc: 'public class Main {\n    public static void main(String[] args) {\n        pri\n    }\n}',
+      extensions: [
+        resolveLanguageExtensions('java'),
+        resolveAutocompleteExtensions({ enabled: true, language: 'java', readOnly: false })
+      ]
+    })
+    const javaData = javaState.languageDataAt<unknown>('autocomplete', 75)
+    expect(javaData.length).toBeGreaterThanOrEqual(2)
   })
 })

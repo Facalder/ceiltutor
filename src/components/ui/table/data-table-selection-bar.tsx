@@ -8,7 +8,12 @@ import { Spinner } from '@/components/ui/spinner'
 import { notify } from '@/components/ui/toast'
 import { cn } from '@/lib/utils'
 import { normalizeApiError } from '@/shared/api-error'
-import { type DataTableActionsConfig, resolveBulkActions } from './data-table-features'
+import {
+  type DataTableActionsConfig,
+  hasRowDeleteAction,
+  hasRowEditAction,
+  resolveBulkActions
+} from './data-table-features'
 
 export function DataTableSelectionBar<TData>({
   selectedRows,
@@ -32,7 +37,9 @@ export function DataTableSelectionBar<TData>({
   }
 
   const bulkItems = resolveBulkActions(selectedRows, actions?.bulkActions)
-  const canEdit = selectedRows.length === 1 || Boolean(actions?.onBulkEdit)
+  const canEdit =
+    (selectedRows.length === 1 && hasRowEditAction(actions)) || Boolean(actions?.onBulkEdit)
+  const canDelete = hasRowDeleteAction(actions)
 
   const handleEdit = () => {
     if (selectedRows.length === 1) {
@@ -67,7 +74,7 @@ export function DataTableSelectionBar<TData>({
         role="region"
         aria-label="Aksi pilihan massal"
         data-slot="data-table-selection-bar"
-        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-popover/92 px-2 py-1.5 text-popover-foreground shadow-lg backdrop-blur-md animate-[ceiltutor-surface-in_220ms_cubic-bezier(0.22,1,0.36,1)] sm:rounded-full"
+        className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-xl border border-border bg-popover px-2 py-1.5 text-popover-foreground shadow-lg animate-[ceiltutor-surface-in_220ms_cubic-bezier(0.22,1,0.36,1)] sm:rounded-full"
       >
         <span
           aria-live="polite"
@@ -88,7 +95,7 @@ export function DataTableSelectionBar<TData>({
             disabled={Boolean(pendingActionId)}
             onClick={handleEdit}
           >
-            <PencilSimpleIcon data-icon="inline-start" />
+            <PencilSimpleIcon data-icon="inline-start" aria-hidden="true" />
             <span>Edit</span>
           </Button>
         )}
@@ -111,17 +118,19 @@ export function DataTableSelectionBar<TData>({
           )
         })}
 
-        <Button
-          type="button"
-          variant="destructive"
-          size="sm"
-          className="rounded-full px-3"
-          disabled={Boolean(pendingActionId)}
-          onClick={() => onRequestDelete(selectedRows)}
-        >
-          <TrashIcon data-icon="inline-start" />
-          <span>Hapus</span>
-        </Button>
+        {canDelete && (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            className="rounded-full px-3"
+            disabled={Boolean(pendingActionId)}
+            onClick={() => onRequestDelete(selectedRows)}
+          >
+            <TrashIcon data-icon="inline-start" aria-hidden="true" />
+            <span>Hapus</span>
+          </Button>
+        )}
 
         <Separator orientation="vertical" className="mx-0.5 h-4 data-vertical:self-center" />
 
@@ -135,7 +144,7 @@ export function DataTableSelectionBar<TData>({
           disabled={Boolean(pendingActionId)}
           onClick={onClearSelection}
         >
-          <XCircleIcon />
+          <XCircleIcon aria-hidden="true" />
         </Button>
       </div>
     </div>

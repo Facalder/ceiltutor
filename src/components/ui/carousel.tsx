@@ -196,7 +196,7 @@ function CarouselPrevious({
       onClick={scrollPrev}
       {...props}
     >
-      <CaretLeftIcon />
+      <CaretLeftIcon aria-hidden="true" />
       <span className="sr-only">Slide sebelumnya</span>
     </Button>
   )
@@ -226,7 +226,7 @@ function CarouselNext({
       onClick={scrollNext}
       {...props}
     >
-      <CaretRightIcon />
+      <CaretRightIcon aria-hidden="true" />
       <span className="sr-only">Slide berikutnya</span>
     </Button>
   )

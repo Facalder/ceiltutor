@@ -83,7 +83,12 @@ function PaginationPrevious({
       className={cn('w-full sm:w-auto', className)}
       {...props}
     >
-      <CaretLeftIcon weight="duotone" data-icon="inline-start" />
+      <CaretLeftIcon
+        color="var(--primary)"
+        weight="duotone"
+        data-icon="inline-start"
+        aria-hidden="true"
+      />
       <span>{text}</span>
     </PaginationLink>
   )
@@ -103,7 +108,12 @@ function PaginationNext({
       {...props}
     >
       <span>{text}</span>
-      <CaretRightIcon weight="duotone" data-icon="inline-end" />
+      <CaretRightIcon
+        color="var(--primary)"
+        weight="duotone"
+        data-icon="inline-end"
+        aria-hidden="true"
+      />
     </PaginationLink>
   )
 }

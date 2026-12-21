@@ -4,7 +4,7 @@ import * as React from 'react'
 import { IconContext, type IconProps } from '@phosphor-icons/react'
 
 const DEFAULT_ICON_CONTEXT: IconProps = {
-  color: 'currentColor',
+  color: 'var(--primary)',
   size: '1em',
   weight: 'duotone',
   mirrored: false

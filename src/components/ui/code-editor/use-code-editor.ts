@@ -1,6 +1,7 @@
 'use client'
 
 import * as React from 'react'
+import { closeCompletion, completionStatus } from '@codemirror/autocomplete'
 import { closeSearchPanel, openSearchPanel } from '@codemirror/search'
 import { EditorState } from '@codemirror/state'
 import { EditorView, keymap } from '@codemirror/view'
@@ -23,6 +24,7 @@ export type { CursorPosition }
 export interface UseCodeEditorOptions {
   value: string
   language: CodeEditorLanguage
+  enableAutocomplete: boolean
   readOnly: boolean
   lineNumbersEnabled: boolean
   wrap: boolean
@@ -47,6 +49,7 @@ export interface UseCodeEditorReturn {
 export function useCodeEditor({
   value,
   language,
+  enableAutocomplete,
   readOnly,
   lineNumbersEnabled,
   wrap,
@@ -94,6 +97,9 @@ export function useCodeEditor({
       {
         key: 'Escape',
         run: (view) => {
+          if (completionStatus(view.state) !== null) {
+            return closeCompletion(view)
+          }
           if (searchOpenRef.current) {
             searchOpenRef.current = false
             return closeSearchPanel(view)
@@ -179,6 +185,7 @@ export function useCodeEditor({
     view.dispatch({
       effects: buildCompartmentEffects(compartmentsRef.current, {
         language,
+        enableAutocomplete,
         readOnly,
         wrap,
         lineNumbersEnabled,
@@ -186,7 +193,15 @@ export function useCodeEditor({
         highlightLines
       })
     })
-  }, [highlightLines, language, lineNumbersEnabled, placeholderText, readOnly, wrap])
+  }, [
+    enableAutocomplete,
+    highlightLines,
+    language,
+    lineNumbersEnabled,
+    placeholderText,
+    readOnly,
+    wrap
+  ])
 
   const toggleSearch = React.useCallback(() => {
     const view = viewRef.current

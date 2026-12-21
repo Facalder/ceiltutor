@@ -146,7 +146,7 @@ function Pre({
           onClick={() => setWrapOverride((prev) => !(prev ?? wrap))}
           className={cn(isWrapped && 'bg-accent text-foreground')}
         >
-          <TextAaIcon />
+          <TextAaIcon aria-hidden="true" />
         </Button>
       )}
       {copyable && rawCode.length > 0 && <CodeBlockCopyButton value={rawCode} />}

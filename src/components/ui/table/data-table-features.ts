@@ -113,6 +113,30 @@ export interface DataTableEditPanelRenderHelpers {
   close: () => void
 }
 
+export interface DataTableOffsetPaginationConfig {
+  mode: 'offset'
+  page: number
+  pageSize: number
+  totalRows: number
+  totalPages: number
+  onPageChange: (nextPage: number) => void
+  onPageSizeChange?: (nextSize: number) => void
+}
+
+export interface DataTableCursorPaginationConfig {
+  mode: 'cursor'
+  hasPrevious: boolean
+  hasMore: boolean
+  isLoading?: boolean
+  onPrevious: () => void
+  onNext: () => void
+  itemLabel?: string
+}
+
+export type DataTablePaginationConfig =
+  | DataTableOffsetPaginationConfig
+  | DataTableCursorPaginationConfig
+
 export interface DataTableActionsConfig<TData> {
   presentation?: DataTableActionPresentation
   fieldCount?: number
@@ -132,6 +156,24 @@ export interface DataTableActionsConfig<TData> {
   getRowLabel?: (row: TData) => string
   deleteTitle?: string
   deleteDescription?: (row: TData) => string
+}
+
+export function hasRowEditAction<TData>(actions?: DataTableActionsConfig<TData>): boolean {
+  return Boolean(actions?.onEdit || actions?.getEditHref || actions?.renderEditPanel)
+}
+
+export function hasRowDeleteAction<TData>(actions?: DataTableActionsConfig<TData>): boolean {
+  return Boolean(actions?.onDelete || actions?.onBulkDelete)
+}
+
+export function hasRowViewAction<TData>(actions?: DataTableActionsConfig<TData>): boolean {
+  return Boolean(
+    actions?.onView || actions?.getViewHref || actions?.renderViewPanel || actions?.onNavigate
+  )
+}
+
+export function hasAnyRowAction<TData>(actions?: DataTableActionsConfig<TData>): boolean {
+  return Boolean(hasRowEditAction(actions) || actions?.onDelete || actions?.moreActions)
 }
 
 export function resolveActionPresentation<TData>(

@@ -142,7 +142,7 @@ function ModelSelectorTrigger({
       {children ?? (
         <span className="min-w-0 flex-1 truncate text-left">{value || placeholder}</span>
       )}
-      <CaretDownIcon data-icon="inline-end" className="text-muted-foreground" />
+      <CaretDownIcon data-icon="inline-end" aria-hidden="true" className="text-muted-foreground" />
     </PopoverTrigger>
   )
 }

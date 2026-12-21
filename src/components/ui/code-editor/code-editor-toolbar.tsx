@@ -86,7 +86,7 @@ export function CodeEditorToolbar({
             title="Cari di kode (Ctrl+F)"
             onClick={onToggleSearch}
           >
-            <MagnifyingGlassIcon />
+            <MagnifyingGlassIcon aria-hidden="true" />
           </Button>
         )}
 
@@ -100,7 +100,7 @@ export function CodeEditorToolbar({
           onClick={onToggleWrap}
           className={cn(isWrapped && 'bg-accent text-foreground')}
         >
-          <TextAaIcon />
+          <TextAaIcon aria-hidden="true" />
         </Button>
 
         {!readOnly && (
@@ -112,7 +112,7 @@ export function CodeEditorToolbar({
             title="Rapikan indentasi (Shift+Alt+F)"
             onClick={onFormat}
           >
-            <TextAlignLeftIcon data-icon="inline-start" />
+            <TextAlignLeftIcon data-icon="inline-start" aria-hidden="true" />
             <span className="hidden sm:inline">Rapikan</span>
           </Button>
         )}
@@ -126,7 +126,7 @@ export function CodeEditorToolbar({
             title="Kembalikan kode awal (bisa dibatalkan dengan Ctrl+Z)"
             onClick={onReset}
           >
-            <ArrowCounterClockwiseIcon />
+            <ArrowCounterClockwiseIcon aria-hidden="true" />
           </Button>
         )}
 
@@ -138,7 +138,7 @@ export function CodeEditorToolbar({
             aria-label="Sertakan kode ke chat"
             onClick={() => onIncludeSnippet(value)}
           >
-            <PaperPlaneTiltIcon data-icon="inline-start" />
+            <PaperPlaneTiltIcon data-icon="inline-start" aria-hidden="true" />
             <span className="hidden sm:inline">Kirim ke Chat</span>
           </Button>
         )}

@@ -2,11 +2,9 @@
 
 import * as React from 'react'
 import { createFormHookContexts } from '@tanstack/react-form'
-import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Spinner } from '@/components/ui/spinner'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { cn } from '@/lib/utils'
@@ -21,6 +19,21 @@ export type FormFieldMetaLike = {
 
 export function isFieldInvalid(meta: FormFieldMetaLike, submissionAttempts = 0): boolean {
   return (meta.isTouched || submissionAttempts > 0) && !meta.isValid
+}
+
+export function buildFieldDescribedBy(
+  name: string,
+  hasDescription: boolean,
+  invalid: boolean
+): string | undefined {
+  const ids: string[] = []
+  if (hasDescription) {
+    ids.push(`${name}-description`)
+  }
+  if (invalid) {
+    ids.push(`${name}-error`)
+  }
+  return ids.length > 0 ? ids.join(' ') : undefined
 }
 
 export function FormFieldShell({
@@ -55,8 +68,10 @@ export function FormFieldShell({
     >
       {label !== undefined && <FieldLabel htmlFor={name}>{label}</FieldLabel>}
       {children}
-      {description !== undefined && <FieldDescription>{description}</FieldDescription>}
-      {invalid && <FieldError errors={meta.errors} />}
+      {description !== undefined && (
+        <FieldDescription id={`${name}-description`}>{description}</FieldDescription>
+      )}
+      {invalid && <FieldError id={`${name}-error`} errors={meta.errors} />}
     </Field>
   )
 }
@@ -66,7 +81,7 @@ export function FormTextField({
   description,
   placeholder,
   type = 'text',
-  autoComplete,
+  autoComplete = 'off',
   inputMode,
   spellCheck,
   translate,
@@ -87,6 +102,7 @@ export function FormTextField({
   const field = useFieldContext<string>()
   const submissionAttempts = field.form.state.submissionAttempts
   const invalid = isFieldInvalid(field.state.meta, submissionAttempts)
+  const describedBy = buildFieldDescribedBy(field.name, description !== undefined, invalid)
 
   return (
     <FormFieldShell
@@ -111,6 +127,7 @@ export function FormTextField({
         spellCheck={spellCheck}
         translate={translate}
         disabled={disabled}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
       />
     </FormFieldShell>
@@ -122,6 +139,7 @@ export function FormTextareaField({
   description,
   placeholder,
   rows,
+  autoComplete = 'off',
   spellCheck,
   disabled,
   className
@@ -130,6 +148,7 @@ export function FormTextareaField({
   description?: React.ReactNode
   placeholder?: string
   rows?: number
+  autoComplete?: string
   spellCheck?: boolean
   disabled?: boolean
   className?: string
@@ -137,6 +156,7 @@ export function FormTextareaField({
   const field = useFieldContext<string>()
   const submissionAttempts = field.form.state.submissionAttempts
   const invalid = isFieldInvalid(field.state.meta, submissionAttempts)
+  const describedBy = buildFieldDescribedBy(field.name, description !== undefined, invalid)
 
   return (
     <FormFieldShell
@@ -156,8 +176,10 @@ export function FormTextareaField({
         onChange={(event) => field.handleChange(event.target.value)}
         placeholder={placeholder}
         rows={rows}
+        autoComplete={autoComplete}
         spellCheck={spellCheck}
         disabled={disabled}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
       />
     </FormFieldShell>
@@ -177,6 +199,7 @@ export function FormCheckboxField({
 }) {
   const field = useFieldContext<boolean>()
   const invalid = isFieldInvalid(field.state.meta, field.form.state.submissionAttempts)
+  const describedBy = buildFieldDescribedBy(field.name, description !== undefined, invalid)
 
   return (
     <Field
@@ -187,16 +210,20 @@ export function FormCheckboxField({
     >
       <Checkbox
         id={field.name}
+        name={field.name}
         checked={field.state.value}
         onCheckedChange={(checked) => field.handleChange(checked)}
         onBlur={field.handleBlur}
         disabled={disabled}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
-        {description !== undefined && <FieldDescription>{description}</FieldDescription>}
-        {invalid && <FieldError errors={field.state.meta.errors} />}
+        {description !== undefined && (
+          <FieldDescription id={`${field.name}-description`}>{description}</FieldDescription>
+        )}
+        {invalid && <FieldError id={`${field.name}-error`} errors={field.state.meta.errors} />}
       </div>
     </Field>
   )
@@ -215,6 +242,7 @@ export function FormSwitchField({
 }) {
   const field = useFieldContext<boolean>()
   const invalid = isFieldInvalid(field.state.meta, field.form.state.submissionAttempts)
+  const describedBy = buildFieldDescribedBy(field.name, description !== undefined, invalid)
 
   return (
     <Field
@@ -225,59 +253,22 @@ export function FormSwitchField({
     >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         <FieldLabel htmlFor={field.name}>{label}</FieldLabel>
-        {description !== undefined && <FieldDescription>{description}</FieldDescription>}
-        {invalid && <FieldError errors={field.state.meta.errors} />}
+        {description !== undefined && (
+          <FieldDescription id={`${field.name}-description`}>{description}</FieldDescription>
+        )}
+        {invalid && <FieldError id={`${field.name}-error`} errors={field.state.meta.errors} />}
       </div>
       <Switch
         id={field.name}
+        name={field.name}
         checked={field.state.value}
         onCheckedChange={(checked) => field.handleChange(checked)}
         onBlur={field.handleBlur}
         disabled={disabled}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
       />
     </Field>
-  )
-}
-
-export function FormSubmitButton({
-  children,
-  pendingLabel = 'Menyimpan…',
-  className,
-  variant = 'default',
-  size = 'default',
-  disabled = false
-}: {
-  children: React.ReactNode
-  pendingLabel?: React.ReactNode
-  className?: string
-  variant?: React.ComponentProps<typeof Button>['variant']
-  size?: React.ComponentProps<typeof Button>['size']
-  disabled?: boolean
-}) {
-  const form = useFormContext()
-
-  return (
-    <form.Subscribe selector={(state) => state.isSubmitting}>
-      {(isSubmitting) => (
-        <Button
-          type="submit"
-          variant={variant}
-          size={size}
-          disabled={disabled || isSubmitting}
-          className={className}
-        >
-          {isSubmitting ? (
-            <>
-              <Spinner data-icon="inline-start" />
-              {pendingLabel}
-            </>
-          ) : (
-            children
-          )}
-        </Button>
-      )}
-    </form.Subscribe>
   )
 }
 

@@ -13,24 +13,37 @@ import { useSidebar } from './sidebar-context'
 export function SidebarTrigger({
   className,
   onClick,
+  mobileLabel,
   ...props
-}: React.ComponentProps<typeof Button>) {
-  const { toggleSidebar } = useSidebar()
+}: React.ComponentProps<typeof Button> & { mobileLabel?: string }) {
+  const { toggleSidebar, desktopBreakpoint, isMobile, open, openMobile } = useSidebar()
+  const isExpanded = isMobile ? openMobile : open
+  const hideLabelClass = desktopBreakpoint === 'lg' ? 'lg:hidden' : 'md:hidden'
 
   return (
     <Button
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
       variant="ghost"
-      size="icon-sm"
-      className={cn('max-md:size-11 pointer-coarse:size-11', className)}
+      size={mobileLabel ? 'default' : 'icon-sm'}
+      aria-expanded={isExpanded}
+      aria-label={isExpanded ? 'Tutup menu navigasi sidebar' : 'Buka menu navigasi sidebar'}
+      className={cn(
+        mobileLabel
+          ? 'min-h-11 gap-2 px-2.5 lg:size-8 lg:min-h-8 lg:px-0'
+          : 'max-md:size-11 pointer-coarse:size-11',
+        className
+      )}
       onClick={(event) => {
         onClick?.(event)
         toggleSidebar()
       }}
       {...props}
     >
-      <SidebarIcon />
+      <SidebarIcon aria-hidden="true" />
+      {mobileLabel ? (
+        <span className={cn('text-sm font-medium', hideLabelClass)}>{mobileLabel}</span>
+      ) : null}
       <span className="sr-only">Buka atau tutup sidebar</span>
     </Button>
   )
@@ -61,14 +74,17 @@ export function SidebarRail({ className, ...props }: React.ComponentProps<'butto
   )
 }
 
-export function SidebarInset({ className, ...props }: React.ComponentProps<'main'>) {
+export function SidebarInset({ className, ...props }: React.ComponentProps<'div'>) {
+  const { desktopBreakpoint } = useSidebar()
+  const insetClasses =
+    desktopBreakpoint === 'lg'
+      ? 'lg:peer-data-[variant=inset]:m-2 lg:peer-data-[variant=inset]:ml-0 lg:peer-data-[variant=inset]:rounded-xl lg:peer-data-[variant=inset]:border lg:peer-data-[variant=inset]:border-sidebar-border lg:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2'
+      : 'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2'
+
   return (
-    <main
+    <div
       data-slot="sidebar-inset"
-      className={cn(
-        'relative flex min-w-0 flex-1 flex-col bg-background md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:border md:peer-data-[variant=inset]:border-sidebar-border md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
-        className
-      )}
+      className={cn('relative flex min-w-0 flex-1 flex-col bg-background', insetClasses, className)}
       {...props}
     />
   )

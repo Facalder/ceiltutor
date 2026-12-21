@@ -14,7 +14,7 @@ import {
   EmptyMedia,
   EmptyTitle
 } from '@/components/ui/empty'
-import { Skeleton } from '@/components/ui/skeleton'
+import { LoadingStatus } from '@/components/ui/loading-status'
 import { cn } from '@/lib/utils'
 import {
   ACTIONS_COLUMN_ID,
@@ -118,17 +118,7 @@ export function createSelectionColumn<TData extends RowData>() {
 }
 
 export function DataTableLoading({ label }: { label: string }) {
-  return (
-    <div
-      aria-busy="true"
-      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4"
-    >
-      <p className="text-[0.8125rem] text-muted-foreground">{label}</p>
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-10 w-full" />
-      <Skeleton className="h-10 w-full" />
-    </div>
-  )
+  return <LoadingStatus variant="card" status="fetching" label={label} rows={3} />
 }
 
 export function DataTableDefaultMobileCard<TData extends RowData>({
@@ -214,7 +204,7 @@ export function DataTableDesktopView<TData extends RowData>({
   rows: Row<DataTableFeatures, TData>[]
   mobileMode: 'cards' | 'scroll'
   striped: boolean
-  onRowClick: (rowData: TData) => void
+  onRowClick?: (rowData: TData) => void
 }) {
   return (
     <div
@@ -246,12 +236,13 @@ export function DataTableDesktopView<TData extends RowData>({
             <TableRow key={row.id} data-state={row.getIsSelected() ? 'selected' : undefined}>
               {row.getVisibleCells().map((cell) => {
                 const isActions = cell.column.id === ACTIONS_COLUMN_ID
-                const isClickable = !isActions && cell.column.id !== SELECTION_COLUMN_ID
+                const isClickable =
+                  Boolean(onRowClick) && !isActions && cell.column.id !== SELECTION_COLUMN_ID
                 return (
                   <TableCell
                     key={cell.id}
                     onClick={
-                      isClickable
+                      isClickable && onRowClick
                         ? (event) => {
                             if (hasTextSelection() || isInteractiveClickTarget(event.target)) {
                               return

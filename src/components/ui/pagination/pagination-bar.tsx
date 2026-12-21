@@ -22,7 +22,7 @@ function PaginationEllipsis({ className, ...props }: React.ComponentProps<'span'
       )}
       {...props}
     >
-      <DotsThreeIcon />
+      <DotsThreeIcon aria-hidden="true" />
       <span className="sr-only">Halaman lainnya</span>
     </span>
   )
@@ -179,7 +179,7 @@ function PaginationBar({
           onClick={() => onPageChange(currentPage - 2)}
           aria-label="Halaman sebelumnya"
         >
-          <CaretLeftIcon />
+          <CaretLeftIcon aria-hidden="true" />
         </Button>
         <div className="flex items-center gap-1">
           {tokens.map((token, index) =>
@@ -208,7 +208,7 @@ function PaginationBar({
           onClick={() => onPageChange(currentPage)}
           aria-label="Halaman berikutnya"
         >
-          <CaretRightIcon />
+          <CaretRightIcon aria-hidden="true" />
         </Button>
       </nav>
 
@@ -232,7 +232,7 @@ function PaginationBar({
             disabled={!canPrevious}
             onClick={() => onPageChange(currentPage - 2)}
           >
-            <CaretLeftIcon data-icon="inline-start" />
+            <CaretLeftIcon data-icon="inline-start" aria-hidden="true" />
             <span>{previousLabel}</span>
           </Button>
           <Button
@@ -244,7 +244,7 @@ function PaginationBar({
             onClick={() => onPageChange(currentPage)}
           >
             <span>{nextLabel}</span>
-            <CaretRightIcon data-icon="inline-end" />
+            <CaretRightIcon data-icon="inline-end" aria-hidden="true" />
           </Button>
         </div>
       </div>

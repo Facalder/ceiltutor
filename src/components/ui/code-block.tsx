@@ -124,7 +124,11 @@ function CodeBlockCopyButton({
         }}
         {...props}
       >
-        {copied ? <CheckCircleIcon className="text-success" /> : <CopyIcon />}
+        {copied ? (
+          <CheckCircleIcon aria-hidden="true" className="text-success" />
+        ) : (
+          <CopyIcon aria-hidden="true" />
+        )}
       </Button>
       <span aria-live="polite" className="sr-only">
         {copied ? 'Kode tersalin' : ''}

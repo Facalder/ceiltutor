@@ -16,6 +16,8 @@ import {
   ACTIONS_COLUMN_ID,
   type DataTableActionsConfig,
   type DataTableFeatures,
+  hasRowDeleteAction,
+  hasRowEditAction,
   isSafeNavigationHref,
   resolveActionPresentation,
   resolveMoreActions
@@ -108,6 +110,12 @@ export function DataTableRowActionsCell<TData>({
 }) {
   const rowLabel = actions?.getRowLabel?.(rowData) ?? 'baris ini'
   const extraActions = resolveMoreActions(rowData, actions?.moreActions)
+  const canEdit = hasRowEditAction(actions)
+  const canDelete = Boolean(actions?.onDelete) && hasRowDeleteAction(actions)
+
+  if (!canEdit && !canDelete && extraActions.length === 0) {
+    return null
+  }
 
   return (
     <div
@@ -115,34 +123,38 @@ export function DataTableRowActionsCell<TData>({
       className="inline-flex items-center justify-end gap-1"
       onClick={(event) => event.stopPropagation()}
     >
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Edit ${rowLabel}`}
-        title="Edit"
-        onClick={(event) => {
-          event.stopPropagation()
-          onEdit(rowData)
-        }}
-      >
-        <PencilSimpleIcon />
-      </Button>
+      {canEdit && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Edit ${rowLabel}`}
+          title="Edit"
+          onClick={(event) => {
+            event.stopPropagation()
+            onEdit(rowData)
+          }}
+        >
+          <PencilSimpleIcon aria-hidden="true" />
+        </Button>
+      )}
 
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon-sm"
-        aria-label={`Hapus ${rowLabel}`}
-        title="Hapus"
-        className="text-muted-foreground hover:bg-destructive-surface hover:text-destructive"
-        onClick={(event) => {
-          event.stopPropagation()
-          onRequestDelete(rowData)
-        }}
-      >
-        <TrashIcon />
-      </Button>
+      {canDelete && (
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={`Hapus ${rowLabel}`}
+          title="Hapus"
+          className="text-muted-foreground hover:bg-destructive-surface hover:text-destructive"
+          onClick={(event) => {
+            event.stopPropagation()
+            onRequestDelete(rowData)
+          }}
+        >
+          <TrashIcon aria-hidden="true" />
+        </Button>
+      )}
 
       {extraActions.length > 0 && (
         <DropdownMenu>
@@ -158,7 +170,7 @@ export function DataTableRowActionsCell<TData>({
               />
             }
           >
-            <DotsThreeIcon />
+            <DotsThreeIcon aria-hidden="true" />
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-44">
             <DropdownMenuGroup>
