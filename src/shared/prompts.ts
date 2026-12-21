@@ -24,11 +24,7 @@ const promptVersionSchema = z
   .max(64, 'Versi prompt maksimal 64 karakter')
   .regex(/^[a-zA-Z0-9._-]+$/, 'Versi prompt hanya boleh berisi huruf, angka, titik, _, atau -')
 
-const promptTextSchema = z
-  .string()
-  .trim()
-  .min(20, 'Teks prompt minimal 20 karakter')
-  .max(12000, 'Teks prompt maksimal 12000 karakter')
+const promptTextSchema = z.string().trim().min(20, 'Teks prompt minimal 20 karakter')
 
 const stage2PromptTextSchema = promptTextSchema.refine(
   (value) => value.includes(PROMPT_PLACEHOLDER_POLICY_DIRECTIVE),
@@ -91,13 +87,11 @@ export const previewPromptAssemblySchema = z.object({
     .string()
     .trim()
     .min(5)
-    .max(4000)
     .default('Temukan kesalahan logika batas iterasi pada fungsi linear search.'),
   starterCode: z
     .string()
     .trim()
     .min(5)
-    .max(8000)
     .default('func search(arr []int, target int) int { return -1 }')
 })
 

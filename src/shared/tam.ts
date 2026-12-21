@@ -60,7 +60,7 @@ export const tamQuestionInputSchema = z.object({
     .min(2)
     .max(32)
     .regex(UPPERCASE_CODE_PATTERN, 'Format itemCode hanya boleh huruf kapital, angka, _, atau -'),
-  promptText: z.string().trim().min(5, 'Teks pertanyaan minimal 5 karakter').max(500),
+  promptText: z.string().trim().min(5, 'Teks pertanyaan minimal 5 karakter'),
   displayOrder: z.number().int().min(1).max(100),
   isRequired: z.boolean().default(true)
 })
@@ -105,7 +105,7 @@ export const createTamInstrumentSchema = z
   .object({
     version: tamVersionSchema,
     title: z.string().trim().min(3, 'Judul instrumen minimal 3 karakter').max(150),
-    description: z.string().trim().max(1000).nullable().default(null),
+    description: z.string().trim().nullable().default(null),
     scaleMin: z.number().int().min(1).max(9).default(1),
     scaleMax: z.number().int().min(2).max(10).default(5),
     scaleLabels: tamScaleLabelsSchema,
@@ -130,7 +130,7 @@ export const updateTamInstrumentSchema = z
   .object({
     version: tamVersionSchema.optional(),
     title: z.string().trim().min(3).max(150).optional(),
-    description: z.string().trim().max(1000).nullable().optional(),
+    description: z.string().trim().nullable().optional(),
     scaleMin: z.number().int().min(1).max(9).optional(),
     scaleMax: z.number().int().min(2).max(10).optional(),
     scaleLabels: tamScaleLabelsSchema.optional(),

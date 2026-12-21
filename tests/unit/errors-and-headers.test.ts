@@ -148,11 +148,13 @@ describe('security headers builder', () => {
       hstsMaxAge: 31536000
     })
     const loginRule = rules.find((r) => r.source === '/login')
-    const tutorRule = rules.find((r) => r.source === '/tutor/:path*')
-    const adminRule = rules.find((r) => r.source === '/admin/:path*')
+    const labRule = rules.find((r) => r.source === '/lab/:path*')
+    const dashboardRule = rules.find((r) => r.source === '/dashboard/:path*')
     expect(loginRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
-    expect(tutorRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
-    expect(adminRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
+    expect(labRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain('no-store')
+    expect(dashboardRule?.headers.find((h) => h.key === 'Cache-Control')?.value).toContain(
+      'no-store'
+    )
   })
 
   it('fails fast when security header environment variables are missing', () => {

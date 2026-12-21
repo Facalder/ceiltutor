@@ -88,13 +88,11 @@ export function buildDocumentSecurityHeaders(
 
 export const SENSITIVE_DOCUMENT_HEADER_SOURCES = [
   '/login',
-  '/consent/:path*',
-  '/problems/:path*',
-  '/tutor/:path*',
-  '/tam/:path*',
+  '/lab/:path*',
+  '/dashboard/:path*',
+  '/admin/:path*',
   '/lab-ops/:path*',
-  '/rater/:path*',
-  '/admin/:path*'
+  '/rater/:path*'
 ] as const
 
 export function buildNoStoreCacheHeaders(): SecurityHeaderEntry[] {
