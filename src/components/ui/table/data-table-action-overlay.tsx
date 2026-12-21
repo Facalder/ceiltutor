@@ -214,7 +214,7 @@ export function DataTableActionOverlay<TData extends RowData>({
             <SheetFooter className="flex-row justify-end gap-2">
               {!isEditIntent && (
                 <Button type="button" onClick={onSwitchToEdit}>
-                  <PencilSimpleIcon data-icon="inline-start" />
+                  <PencilSimpleIcon data-icon="inline-start" aria-hidden="true" />
                   Edit Data
                 </Button>
               )}
@@ -244,7 +244,7 @@ export function DataTableActionOverlay<TData extends RowData>({
             <DialogFooter showCloseButton>
               {!isEditIntent && (
                 <Button type="button" onClick={onSwitchToEdit}>
-                  <PencilSimpleIcon data-icon="inline-start" />
+                  <PencilSimpleIcon data-icon="inline-start" aria-hidden="true" />
                   Edit Data
                 </Button>
               )}

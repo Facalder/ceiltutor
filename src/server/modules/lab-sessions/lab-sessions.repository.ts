@@ -14,7 +14,7 @@ import {
   type SQL
 } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
-import { clampPageLimit } from '@/server/db/pagination'
+import { clampPageLimit, toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { labSessions, session, tutorSessions } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
@@ -64,7 +64,7 @@ function buildLabSessionsWhereClause(filter: ListLabSessionsFilter): SQL | undef
     conditions.push(eq(labSessions.isGateOpen, filter.isGateOpen))
   }
   if (filter.search) {
-    const pattern = `%${filter.search}%`
+    const pattern = toContainsIlikePattern(filter.search)
     conditions.push(or(ilike(labSessions.code, pattern), ilike(labSessions.title, pattern))!)
   }
   return conditions.length > 0 ? and(...conditions) : undefined

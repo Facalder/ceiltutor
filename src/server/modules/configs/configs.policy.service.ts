@@ -18,21 +18,16 @@ import {
   CONFIG_RESOLUTION_VERSION_KEY,
   type ConfigsServiceDeps,
   getDefaultConfigsServiceDeps,
+  readCachedPolicyConfigDto,
   toPolicyConfigDto
 } from './configs.helpers'
-import { configsPolicyRepository } from './configs.policy.repository'
 import type { PolicyConfigRowRecord } from './configs.types'
 
 export async function findRuntimePolicyConfigById(
   policyId: string,
   requestId: string | null = null
-): Promise<PolicyConfigRowRecord | null> {
-  return await configsPolicyRepository.findPolicyConfigById(
-    policyId,
-    false,
-    undefined,
-    requestId ?? undefined
-  )
+): Promise<PolicyConfigDto | null> {
+  return await readCachedPolicyConfigDto(getDefaultConfigsServiceDeps(), policyId, requestId)
 }
 
 async function requirePolicyConfig(

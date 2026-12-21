@@ -50,7 +50,7 @@ export function AuthShowcasePanel() {
         </Pre>
 
         <div className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-xl">
-          <div className="flex items-center justify-between gap-2 border-b border-divider px-4 py-2.5 text-xs text-muted-foreground">
+          <div className="type-meta flex items-center justify-between gap-2 border-b border-divider px-4 py-2.5 text-muted-foreground">
             <div className="flex min-w-0 items-center gap-2">
               <TerminalIcon className="size-4 shrink-0 text-primary" aria-hidden="true" />
               <span className="truncate font-medium text-foreground">
@@ -63,7 +63,7 @@ export function AuthShowcasePanel() {
           <div className="flex flex-col gap-3 p-4">
             <div
               translate="no"
-              className="rounded-lg border border-destructive/25 bg-destructive-surface px-3 py-2 font-mono text-xs text-destructive"
+              className="type-code rounded-lg border border-destructive/25 bg-destructive-surface px-3 py-2 text-destructive"
             >
               panic: runtime error: index out of range [3] with length 3
             </div>

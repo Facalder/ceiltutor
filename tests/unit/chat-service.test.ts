@@ -267,4 +267,31 @@ describe('chat orchestration service', () => {
       env.service.sendMessage(actor, { sessionId: SESSION_ID, message: 'Paralel' })
     ).rejects.toThrow(ConflictError)
   })
+
+  it('rejects same-session concurrent turns in flight and clamps HC0/HC1 code patch leaks', async () => {
+    const env = createFakeChatEnv('treatment')
+    const actor = {
+      actorId: USER_ID,
+      actorRole: 'student' as const,
+      labSessionId: null,
+      requestId: 'req-3'
+    }
+    env.generateTutorResponse.mockImplementationOnce(async () => {
+      await expect(
+        env.service.sendMessage(actor, { sessionId: SESSION_ID, message: 'Dobel klik' })
+      ).rejects.toThrow(ConflictError)
+      return {
+        text: 'Ini solusinya:\n```go\nfunc search(a []int, x int) int {\n  for i := 0; i < len(a); i++ {\n    if a[i] == x { return i }\n  }\n  return -1\n}\n```',
+        attempts: [],
+        usedLlmConfigId: LLM_ID,
+        usedModelId: 'gemini-2.5-flash',
+        latencyMs: 50
+      }
+    })
+    const guarded = await env.service.sendMessage(actor, {
+      sessionId: SESSION_ID,
+      message: 'Harusnya 1 tapi -1'
+    })
+    expect(guarded.tutorResponse).not.toContain('```go')
+  })
 })

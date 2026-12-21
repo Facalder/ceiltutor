@@ -2,13 +2,17 @@ import 'server-only'
 import { ForbiddenError, UnauthorizedError } from '@/server/api/errors'
 import { isUserCurrentlyBanned } from './auth.mapper'
 import type { authRepository } from './auth.repository'
-import type { authSessionRepository } from './auth.session.repository'
 import { logSessionAccess } from './auth.session-slot'
-import type { AuthLabSessionRecord, AuthRequestMeta, AuthUserRecord } from './auth.types'
+import type {
+  AuthLabSessionRecord,
+  AuthRequestMeta,
+  AuthSessionRepositoryContract,
+  AuthUserRecord
+} from './auth.types'
 
 export interface StudentGateDeps {
   repository: typeof authRepository
-  sessionRepository: typeof authSessionRepository
+  sessionRepository: AuthSessionRepositoryContract
   verifySecret: (plain: string, hash: string) => Promise<boolean>
   getAuthConfig: () => {
     pinMaxFailedAttempts: number
@@ -99,7 +103,7 @@ async function findMatchingLabSession(
 async function verifyLabOtpWindow(
   deps: StudentGateDeps,
   params: {
-    user: AuthUserRecord
+    nim: string
     labCode?: string
     otp: string
     now: Date
@@ -112,8 +116,8 @@ async function verifyLabOtpWindow(
   }
 
   await logSessionAccess(deps.sessionRepository, {
-    userId: params.user.id,
-    nim: params.user.nim,
+    userId: null,
+    nim: params.nim,
     sessionId: null,
     labSessionId: failedLabSessionId,
     eventType: 'login_failed_otp',
@@ -121,7 +125,7 @@ async function verifyLabOtpWindow(
     failureReason: 'invalid_or_expired_lab_otp',
     meta: params.meta
   })
-  throw new UnauthorizedError('OTP sesi lab tidak valid atau sudah kedaluwarsa')
+  throw new UnauthorizedError('NIM, OTP sesi lab, atau PIN tidak valid')
 }
 
 export async function verifyStudentPinCredential(
@@ -201,14 +205,14 @@ export async function resolveEligibleStudentAndLabGate(
     meta: AuthRequestMeta
   }
 ): Promise<{ user: AuthUserRecord; labSession: AuthLabSessionRecord }> {
-  const user = await findActiveStudentCandidate(deps, params.nim, params.meta)
   const labSession = await verifyLabOtpWindow(deps, {
-    user,
+    nim: params.nim,
     labCode: params.labCode,
     otp: params.otp,
     now: params.now,
     meta: params.meta
   })
+  const user = await findActiveStudentCandidate(deps, params.nim, params.meta)
 
   if (isUserCurrentlyBanned(user, params.now)) {
     await logSessionAccess(deps.sessionRepository, {

@@ -107,7 +107,7 @@ function MessageScrollerButton({
     >
       {children ?? (
         <>
-          <ArrowDownIcon />
+          <ArrowDownIcon aria-hidden="true" />
           <span className="sr-only">
             {direction === 'end' ? 'Gulir ke pesan terbaru' : 'Gulir ke awal percakapan'}
           </span>

@@ -30,15 +30,20 @@ import { authSessionRepository } from './auth.session.repository'
 import {
   issueAndAuditSession,
   prepareSingleSessionSlot,
-  revokeAndClearSession,
-  validateAndTouchResolvedSession
+  resolveStudentSessionExpiresAt
 } from './auth.session-slot'
+import { revokeAndClearSession, validateAndTouchResolvedSession } from './auth.session-verify'
 import { resolveEligibleStudentAndLabGate, verifyStudentPinCredential } from './auth.student-gate'
-import type { AuthCookieActionResult, AuthLogoutActionResult, AuthRequestMeta } from './auth.types'
+import type {
+  AuthCookieActionResult,
+  AuthLogoutActionResult,
+  AuthRequestMeta,
+  AuthSessionRepositoryContract
+} from './auth.types'
 
 export interface AuthServiceDeps {
   repository: typeof authRepository
-  sessionRepository: typeof authSessionRepository
+  sessionRepository: AuthSessionRepositoryContract
   adapter: AuthAdapter
   recordAuditLog: typeof insertAuditLog
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
@@ -49,6 +54,7 @@ export interface AuthServiceDeps {
     pinMaxFailedAttempts: number
     pinLockoutSeconds: number
     lastSeenThrottleSeconds: number
+    sessionTtlSeconds?: number
   }
 }
 
@@ -67,7 +73,8 @@ function getDefaultAuthServiceDeps(): AuthServiceDeps {
       return {
         pinMaxFailedAttempts: env.AUTH_PIN_MAX_FAILED_ATTEMPTS,
         pinLockoutSeconds: env.AUTH_PIN_LOCKOUT_SECONDS,
-        lastSeenThrottleSeconds: env.AUTH_LAST_SEEN_THROTTLE_SECONDS
+        lastSeenThrottleSeconds: env.AUTH_LAST_SEEN_THROTTLE_SECONDS,
+        sessionTtlSeconds: env.AUTH_SESSION_TTL_SECONDS
       }
     }
   }
@@ -120,6 +127,11 @@ export function createAuthService(customDeps?: Partial<AuthServiceDeps>) {
       return await issueAndAuditSession(deps, {
         user: foundUser,
         labSessionId: labSession.id,
+        expiresAt: resolveStudentSessionExpiresAt(
+          now,
+          labSession.endsAt,
+          deps.getAuthConfig().sessionTtlSeconds
+        ),
         deviceFingerprint: input.deviceFingerprint,
         clientLabel: input.clientLabel,
         meta,
@@ -184,6 +196,11 @@ export function createAuthService(customDeps?: Partial<AuthServiceDeps>) {
       return await issueAndAuditSession(deps, {
         user: foundUser,
         labSessionId: labSession.id,
+        expiresAt: resolveStudentSessionExpiresAt(
+          now,
+          labSession.endsAt,
+          deps.getAuthConfig().sessionTtlSeconds
+        ),
         deviceFingerprint: input.deviceFingerprint,
         clientLabel: input.clientLabel,
         meta,
@@ -227,6 +244,7 @@ export function createAuthService(customDeps?: Partial<AuthServiceDeps>) {
       return await issueAndAuditSession(deps, {
         user: staff,
         labSessionId: null,
+        allowReplaceActive: true,
         deviceFingerprint: input.deviceFingerprint,
         clientLabel: input.clientLabel,
         meta,

@@ -6,11 +6,11 @@ import type { insertAuditLog } from '@/server/db/audit'
 import type { ChangeOwnPasswordInput, ChangePasswordResultDto } from '@/shared/auth'
 import { isUserCurrentlyBanned } from './auth.mapper'
 import type { authRepository } from './auth.repository'
-import type { authSessionRepository } from './auth.session.repository'
+import type { AuthSessionRepositoryContract } from './auth.types'
 
 export interface AuthPasswordDeps {
   repository: typeof authRepository
-  sessionRepository: typeof authSessionRepository
+  sessionRepository: AuthSessionRepositoryContract
   recordAuditLog: typeof insertAuditLog
   runInTransaction: <T>(fn: (tx: DbTransaction) => Promise<T>) => Promise<T>
   hashSecret: (plain: string) => Promise<string>

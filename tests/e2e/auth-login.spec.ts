@@ -243,4 +243,21 @@ test.describe('halaman /login dua kolom', () => {
     const termsText = await page.locator('main').innerText()
     expect(termsText).not.toMatch(/\b(HC[0-3]|treatment|control|extractedEvidence)\b/)
   })
+
+  test('mempertahankan tab staf, mode login siswa, dan notifikasi saat sesi berakhir', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+
+    await page.goto('/login?tab=staff&reason=expired&next=%2Fdashboard%2Fadmin%2Fusers')
+    await expect(page.getByRole('heading', { name: 'Masuk sebagai Staf' })).toBeVisible()
+    await expect(page.locator('[data-slot="alert"]')).toContainText('Sesi Anda telah berakhir')
+    await expect(page.getByLabel('Email Staf')).toBeVisible()
+
+    await page.goto('/login?tab=student&mode=login&reason=expired')
+    await expect(page.getByRole('heading', { name: 'Masuk ke CeilTutor' })).toBeVisible()
+    await expect(page.locator('[data-slot="alert"]')).toContainText('Sesi Anda telah berakhir')
+    await expect(page.getByRole('button', { name: 'Masuk Sesi Lab' })).toBeVisible()
+    await expect(page.locator('#confirmPin')).toHaveCount(0)
+  })
 })

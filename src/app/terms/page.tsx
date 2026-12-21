@@ -20,7 +20,12 @@ export default function TermsPage() {
             render={<Link href="/login" />}
             className="-ml-2.5 text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeftIcon weight="duotone" data-icon="inline-start" aria-hidden="true" />
+            <ArrowLeftIcon
+              color="var(--primary)"
+              weight="duotone"
+              data-icon="inline-start"
+              aria-hidden="true"
+            />
             <span>Kembali ke Halaman Masuk</span>
           </Button>
         </div>

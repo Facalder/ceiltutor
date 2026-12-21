@@ -53,11 +53,15 @@ export function DataTableColumnHeader<TData extends RowData, TValue>({
     >
       <span>{title}</span>
       {sorted === 'asc' ? (
-        <ArrowUpIcon data-icon="inline-end" />
+        <ArrowUpIcon data-icon="inline-end" aria-hidden="true" />
       ) : sorted === 'desc' ? (
-        <ArrowDownIcon data-icon="inline-end" />
+        <ArrowDownIcon data-icon="inline-end" aria-hidden="true" />
       ) : (
-        <ArrowsDownUpIcon data-icon="inline-end" className="text-muted-foreground" />
+        <ArrowsDownUpIcon
+          data-icon="inline-end"
+          aria-hidden="true"
+          className="text-muted-foreground"
+        />
       )}
     </Button>
   )
@@ -102,7 +106,7 @@ export function DataTableFilterMenu<TData extends RowData>({
           />
         }
       >
-        <FunnelIcon data-icon="inline-start" className="text-info" />
+        <FunnelIcon data-icon="inline-start" aria-hidden="true" className="text-info" />
         <span>{filter.label}</span>
         {selectedValues.length > 0 && (
           <Badge variant="info" className="px-1.5 py-0 text-[0.75rem] tabular-nums">
@@ -178,7 +182,7 @@ export function DataTableSortMenu<TData extends RowData>({
           />
         }
       >
-        <ArrowsDownUpIcon data-icon="inline-start" className="text-info" />
+        <ArrowsDownUpIcon data-icon="inline-start" aria-hidden="true" className="text-info" />
         <span>Urutkan</span>
         {activeSorting.length > 0 && (
           <Badge variant="info" className="px-1.5 py-0 text-[0.75rem] tabular-nums">
@@ -238,7 +242,7 @@ export function DataTableColumnsMenu<TData extends RowData>({
           />
         }
       >
-        <ColumnsIcon data-icon="inline-start" className="text-info" />
+        <ColumnsIcon data-icon="inline-start" aria-hidden="true" className="text-info" />
         <span>Kolom</span>
       </DropdownMenuTrigger>
       <DropdownMenuContent

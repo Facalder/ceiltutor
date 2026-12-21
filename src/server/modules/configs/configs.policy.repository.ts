@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { policyConfigs } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
@@ -42,7 +43,7 @@ function buildPolicyWhereClause(filter: ListPolicyConfigsFilter): SQL | undefine
     conditions.push(eq(policyConfigs.isFrozen, filter.isFrozen))
   }
   if (filter.search) {
-    const pattern = `%${filter.search}%`
+    const pattern = toContainsIlikePattern(filter.search)
     const searchCond = or(ilike(policyConfigs.version, pattern), ilike(policyConfigs.name, pattern))
     if (searchCond) {
       conditions.push(searchCond)

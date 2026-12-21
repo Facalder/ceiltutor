@@ -1,14 +1,21 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRightIcon, SignOutIcon, TerminalWindowIcon } from '@phosphor-icons/react'
+import { ArrowRightIcon, InfoIcon, SignOutIcon, TerminalWindowIcon } from '@phosphor-icons/react'
+import { useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
-import { resolvePostAuthPath, useAuthSession, useLogoutMutation } from '../hooks/use-auth'
+import { clearAllDrafts } from '@/lib/safe-storage'
+import {
+  AUTH_SESSION_QUERY_KEY,
+  resolvePostAuthPath,
+  useAuthSession,
+  useLogoutMutation
+} from '../hooks/use-auth'
 import type { AuthRoleTab, AuthSessionResponseDto, StudentAuthMode } from '../types'
 import { AuthShowcasePanel } from './auth-showcase-panel'
 import { StaffAuthForm } from './staff-auth-form'
@@ -16,6 +23,10 @@ import { StudentAuthForm } from './student-auth-form'
 
 export interface AuthSplitShellProps {
   initialSession?: AuthSessionResponseDto | null
+  initialTab?: AuthRoleTab
+  initialStudentMode?: StudentAuthMode
+  expiredReason?: boolean
+  nextPath?: string | null
 }
 
 function getHeadingCopy(roleTab: AuthRoleTab, studentMode: StudentAuthMode) {
@@ -37,13 +48,36 @@ function getHeadingCopy(roleTab: AuthRoleTab, studentMode: StudentAuthMode) {
   }
 }
 
-export function AuthSplitShell({ initialSession = null }: AuthSplitShellProps) {
-  const [roleTab, setRoleTab] = React.useState<AuthRoleTab>('student')
-  const [studentMode, setStudentMode] = React.useState<StudentAuthMode>('activate')
+export function AuthSplitShell({
+  initialSession = null,
+  initialTab = 'student',
+  initialStudentMode = 'activate',
+  expiredReason = false,
+  nextPath = null
+}: AuthSplitShellProps) {
+  const queryClient = useQueryClient()
+  const [roleTab, setRoleTab] = React.useState<AuthRoleTab>(initialTab)
+  const [studentMode, setStudentMode] = React.useState<StudentAuthMode>(initialStudentMode)
+  const [loggedOutManually, setLoggedOutManually] = React.useState(false)
   const sessionQuery = useAuthSession({ initialSession })
   const logoutMutation = useLogoutMutation()
-  const activeSession = sessionQuery.data ?? null
+  const hasServerSession = initialSession !== null && !loggedOutManually
+  const activeSession = hasServerSession ? (sessionQuery.data ?? null) : null
   const heading = getHeadingCopy(roleTab, studentMode)
+
+  React.useEffect(() => {
+    if (initialSession !== null) {
+      return
+    }
+    const cachedSession = queryClient.getQueryData(AUTH_SESSION_QUERY_KEY)
+    if (cachedSession !== undefined && cachedSession !== null) {
+      clearAllDrafts()
+      queryClient.removeQueries({
+        predicate: (query) => query.queryKey[0] !== 'auth'
+      })
+      queryClient.setQueryData(AUTH_SESSION_QUERY_KEY, null)
+    }
+  }, [initialSession, queryClient])
 
   return (
     <main className="grid min-h-dvh w-full grid-cols-1 overflow-x-clip bg-background text-foreground lg:grid-cols-2">
@@ -89,7 +123,7 @@ export function AuthSplitShell({ initialSession = null }: AuthSplitShellProps) {
                 <Button
                   className="flex-1"
                   nativeButton={false}
-                  render={<Link href={resolvePostAuthPath(activeSession.user.role)} />}
+                  render={<Link href={resolvePostAuthPath(activeSession.user.role, nextPath)} />}
                 >
                   <span>Buka Workspace</span>
                   <ArrowRightIcon data-icon="inline-end" aria-hidden="true" />
@@ -98,7 +132,11 @@ export function AuthSplitShell({ initialSession = null }: AuthSplitShellProps) {
                   type="button"
                   variant="outline"
                   disabled={logoutMutation.isPending}
-                  onClick={() => logoutMutation.mutate()}
+                  onClick={() =>
+                    logoutMutation.mutate(undefined, {
+                      onSuccess: () => setLoggedOutManually(true)
+                    })
+                  }
                 >
                   <SignOutIcon data-icon="inline-start" aria-hidden="true" />
                   <span>{logoutMutation.isPending ? 'Keluar…' : 'Keluar'}</span>
@@ -107,6 +145,16 @@ export function AuthSplitShell({ initialSession = null }: AuthSplitShellProps) {
             </div>
           ) : (
             <div className="flex flex-col gap-6">
+              {expiredReason ? (
+                <Alert variant="info">
+                  <InfoIcon aria-hidden="true" />
+                  <AlertTitle>Sesi Anda telah berakhir</AlertTitle>
+                  <AlertDescription>
+                    Silakan masuk kembali untuk melanjutkan aktivitas Anda.
+                  </AlertDescription>
+                </Alert>
+              ) : null}
+
               <div className="flex flex-col gap-1.5">
                 <h1 className="type-page-title">{heading.title}</h1>
                 <p className="type-body-sm text-muted-foreground">{heading.subtitle}</p>
@@ -114,6 +162,7 @@ export function AuthSplitShell({ initialSession = null }: AuthSplitShellProps) {
 
               <div className="flex flex-col gap-3">
                 <Tabs
+                  className="gap-4"
                   value={roleTab}
                   onValueChange={(value) => {
                     if (value === 'student' || value === 'staff') {
@@ -126,12 +175,16 @@ export function AuthSplitShell({ initialSession = null }: AuthSplitShellProps) {
                     <TabsTrigger value="staff">Staf / Peneliti</TabsTrigger>
                   </TabsList>
 
-                  <TabsContent value="student" className="pt-4">
-                    <StudentAuthForm mode={studentMode} onModeChange={setStudentMode} />
+                  <TabsContent value="student">
+                    <StudentAuthForm
+                      mode={studentMode}
+                      onModeChange={setStudentMode}
+                      nextPath={nextPath}
+                    />
                   </TabsContent>
 
-                  <TabsContent value="staff" className="pt-4">
-                    <StaffAuthForm />
+                  <TabsContent value="staff">
+                    <StaffAuthForm nextPath={nextPath} />
                   </TabsContent>
                 </Tabs>
 

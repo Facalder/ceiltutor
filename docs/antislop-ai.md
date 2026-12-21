@@ -60,8 +60,9 @@ Selain 20 tanda di atas, terapkan aturan berikut untuk mencegah _app slop_ dan _
 1. **Anti-Template Dashboard (`Sidebar + 4 Stat Card + Chart + Table` Tanpa Tujuan):**
    - Jangan memaksa membuat 4 kartu KPI di atas halaman admin/rater bila pengguna langsung membutuhkan tabel/antrean keputusan. Letakkan fokus utama layar di bagian atas.
    - Jangan pernah menampilkan _chart_ tanpa pertanyaan analitik eksplisit pada judulnya, atau _activity feed_ dengan nama fiktif (`"Budi mengubah soal 2 jam lalu"`).
-2. **Anti-Slop Data Dummy di Input & Tabel:**
-   - Placeholder field form wajib menunjukkan pola nyata atau instruksi jelas (`Contoh: 2201020045`, `Pilih sesi lab…`), dilarang memakai nama fiktif generik (`John Doe`, `Lorem ipsum`, `"Mari bangun sesuatu"`).
+2. **Anti-Slop Data Dummy & Atribut Kontrol Form:**
+   - Placeholder field form wajib menunjukkan pola nyata atau instruksi jelas yang diakhiri karakter elipsis tunggal `…` (`Contoh: 2201020045…`, `Pilih sesi lab…`), dilarang memakai tiga titik ASCII (`...`) maupun nama fiktif generik (`John Doe`, `Lorem ipsum`, `"Mari bangun sesuatu"`).
+   - Kontrol formulir wajib lengkap secara semantik (`name`, `autoComplete`, `inputMode`, `spellCheck={false}` & `translate="no"` untuk kode/ID/JSON, `SelectGroup`, `aria-describedby` / `aria-invalid`, fokus otomatis ke error pertama, restorasi fokus saat clear, dan `aria-hidden="true"` pada ikon dekoratif).
 3. **Anti-Slop Teks AI (`Signs of AI Writing`):**
    - **Dilarang karakter em dash (`—`) di teks copywriting UI** (kecuali pemisah formal judul dokumen di metadata bila disepakati; di paragraf, deskripsi error, toast, dan label UI gunakan koma, titik, atau titik dua).
    - **Dilarang _Rule of Three_ paksa** dan **Negative Parallelism** (_"Bukan sekadar X, melainkan Y"_).
@@ -78,6 +79,8 @@ Selain 20 tanda di atas, terapkan aturan berikut untuk mencegah _app slop_ dan _
 7. **Higiene Pesan Error & Anti-Kebocoran Diagnostik:**
    - **Dilarang menempelkan UUID `(Ref: ...)` / `Referensi:`** pada toast atau alert error `4xx` (`400`, `401`, `403`, `404`, `409`, `429`) dan dilarang mengulang kalimat yang sama antara judul dan deskripsi error (misal `"Sesi berakhir"` + `"Sesi ... telah berakhir"`).
    - **Dilarang membocorkan pesan exception JS mentah** (`TypeError`, `JSON.parse`, proxy HTML) atau mengagetkan pengguna dengan toast merah `"Sesi berakhir"` saat berada di halaman `/login` maupun dari sinkronisasi sesi latar belakang.
+8. **Disiplin Gaya Minimal (_Bare Primitive First_):**
+   - **Dilarang** menambahkan `className` / style ad-hoc pada primitif UI (`Button`, `Badge`, `Card`, `Field`, `Form`, `Input`, `Select`, `Switch`, `Sheet`, `Pre`, `Kbd`, `DataTable`) kecuali benar-benar dibutuhkan untuk tata letak/grid/scroll atau `@utility` resmi (`type-*`, `zebra-rows`, `scroll-contain`). Konsistensi antar-layar dicapai dengan membiarkan primitif tampil apa adanya tanpa variasi lokal (`rounded-lg` vs `rounded-xl`, `text-[11px]` vs `type-meta`, `<label border>` switch box, atau `<pre>` manual).
 
 ---
 
@@ -106,4 +109,5 @@ Gunakan rujukan eksternal berikut saat meninjau atau menyempurnakan komponen, ti
 - [ ] Semua copy Bahasa Indonesia aktif, spesifik pada aksi, bebas `—`, bebas emoji dekoratif, dan bebas angka fiktif.
 - [ ] Tidak ada kebocoran _Strict Blinding_ (`treatment`/`control`/`pilot`/`HC0–HC3`) pada UI mahasiswa maupun moderator.
 - [ ] Nol elemen `<hr>` dan pemisahan antar-seksi/daftar mengutamakan whitespace, kontras permukaan, tipografi, borderless card, atau zebra striping daripada divider berlebih.
+- [ ] Seluruh kontrol form role memiliki `name`, `autoComplete`, `placeholder="…"` (tanpa `...`), `<SelectGroup>` di `<SelectContent>`, fokus error pertama/restorasi fokus, serta `aria-hidden="true"` pada ikon dekoratif tanpa `transition-all`.
 - [ ] Setiap view memiliki _Empty_, _Loading_, dan _Error state_ yang jujur serta lolos pemeriksaan di Ladle dan 5 viewport uji (`320`, `390`, `768`, `1024`, `1440`).

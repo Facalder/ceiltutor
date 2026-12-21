@@ -28,7 +28,7 @@ export const listConsentProtocolsQuerySchema = z.object({
 export const createConsentProtocolSchema = z.object({
   version: consentVersionSchema,
   title: z.string().trim().min(3, 'Judul protokol minimal 3 karakter').max(150),
-  contentMarkdown: z.string().trim().min(20, 'Isi informed consent minimal 20 karakter').max(20000),
+  contentMarkdown: z.string().trim().min(20, 'Isi informed consent minimal 20 karakter'),
   isActive: z.boolean().default(false)
 })
 
@@ -40,7 +40,6 @@ export const updateConsentProtocolSchema = z
       .string()
       .trim()
       .min(20, 'Isi informed consent minimal 20 karakter')
-      .max(20000)
       .optional(),
     isActive: z.boolean().optional()
   })

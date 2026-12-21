@@ -16,7 +16,7 @@ export default function NotFoundPage() {
       <Empty className="max-w-md border border-border bg-card">
         <EmptyHeader>
           <EmptyMedia variant="icon">
-            <MagnifyingGlassIcon weight="duotone" aria-hidden="true" />
+            <MagnifyingGlassIcon color="var(--primary)" weight="duotone" aria-hidden="true" />
           </EmptyMedia>
           <EmptyTitle className="type-section-title">Halaman tidak ditemukan (404)</EmptyTitle>
           <EmptyDescription>
@@ -25,7 +25,12 @@ export default function NotFoundPage() {
         </EmptyHeader>
         <EmptyContent>
           <Button variant="outline" nativeButton={false} render={<Link href="/" />}>
-            <HouseIcon weight="duotone" data-icon="inline-start" />
+            <HouseIcon
+              color="var(--primary)"
+              weight="duotone"
+              data-icon="inline-start"
+              aria-hidden="true"
+            />
             Kembali ke Beranda
           </Button>
         </EmptyContent>

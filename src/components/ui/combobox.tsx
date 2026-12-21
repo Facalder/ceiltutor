@@ -31,7 +31,10 @@ function ComboboxTrigger({ className, children, ...props }: ComboboxPrimitive.Tr
       {...props}
     >
       {children}
-      <CaretDownIcon className="pointer-events-none size-4 text-muted-foreground" />
+      <CaretDownIcon
+        aria-hidden="true"
+        className="pointer-events-none size-4 text-muted-foreground"
+      />
     </ComboboxPrimitive.Trigger>
   )
 }
@@ -45,7 +48,7 @@ function ComboboxClear({ className, ...props }: ComboboxPrimitive.Clear.Props) {
       aria-label="Bersihkan pilihan"
       {...props}
     >
-      <XCircleIcon className="pointer-events-none" />
+      <XCircleIcon aria-hidden="true" className="pointer-events-none" />
     </ComboboxPrimitive.Clear>
   )
 }
@@ -110,7 +113,7 @@ function ComboboxContent({
           data-slot="combobox-content"
           data-chips={!!anchor}
           className={cn(
-            'group/combobox-content relative max-h-(--available-height) w-(--anchor-width) max-w-[min(var(--available-width),calc(100vw-1rem))] min-w-0 origin-(--transform-origin) overflow-hidden overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground shadow-lg duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] sm:min-w-[min(calc(var(--anchor-width)+--spacing(7)),calc(100vw-2rem))] data-[chips=true]:min-w-(--anchor-width) data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-8 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95',
+            'group/combobox-content overlay-popover-motion relative max-h-(--available-height) w-(--anchor-width) max-w-[min(var(--available-width),calc(100vw-1rem))] min-w-0 overflow-hidden overscroll-contain rounded-xl border border-border bg-popover text-popover-foreground shadow-lg sm:min-w-[min(calc(var(--anchor-width)+--spacing(7)),calc(100vw-2rem))] data-[chips=true]:min-w-(--anchor-width) *:data-[slot=input-group]:m-1 *:data-[slot=input-group]:mb-0 *:data-[slot=input-group]:h-8',
             className
           )}
           {...props}
@@ -149,7 +152,7 @@ function ComboboxItem({ className, children, ...props }: ComboboxPrimitive.Item.
           <span className="pointer-events-none absolute right-2 flex size-4 items-center justify-center" />
         }
       >
-        <CheckCircleIcon className="pointer-events-none" />
+        <CheckCircleIcon aria-hidden="true" className="pointer-events-none" />
       </ComboboxPrimitive.ItemIndicator>
     </ComboboxPrimitive.Item>
   )

@@ -22,6 +22,15 @@ describe('cache stores', () => {
 
     await store.delete('problem:linear-search')
     expect(await store.get('problem:linear-search')).toBeNull()
+
+    const bounded = new MemoryCacheStore(60, 2)
+    await bounded.set('k1', 1)
+    await bounded.set('k2', 2)
+    expect(await bounded.get<number>('k1')).toBe(1)
+    await bounded.set('k3', 3)
+    expect(await bounded.get('k2')).toBeNull()
+    expect(await bounded.get<number>('k1')).toBe(1)
+    expect(await bounded.get<number>('k3')).toBe(3)
   })
 
   it('uses Cloudflare KV REST API with minimum 60s TTL for caching', async () => {

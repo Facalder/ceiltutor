@@ -17,10 +17,13 @@ function addOriginIfValid(target: Set<string>, rawUrl: string): void {
 }
 
 function resolveAllowedOrigins(c: Context): Set<string> {
+  const env = getEnv()
   const allowed = new Set<string>()
-  addOriginIfValid(allowed, c.req.url)
+  if (env.NODE_ENV !== 'production') {
+    addOriginIfValid(allowed, c.req.url)
+  }
   addOriginIfValid(allowed, getPublicEnv().NEXT_PUBLIC_APP_URL)
-  addOriginIfValid(allowed, getEnv().BETTER_AUTH_URL)
+  addOriginIfValid(allowed, env.BETTER_AUTH_URL)
   return allowed
 }
 

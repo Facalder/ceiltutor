@@ -179,5 +179,71 @@ describe('auth cookie security and JSON CSRF defense-in-depth', () => {
       body: JSON.stringify({ nim: '103022300001', otp: '123456', pin: '123456' })
     })
     expect(sameOriginJson.status).toBe(200)
+
+    const oversizedPayload = await app.request('/api/v1/auth/student/login', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        origin: 'http://localhost:3000',
+        'sec-fetch-site': 'same-origin'
+      },
+      body: JSON.stringify({ nim: '103022300001', otp: '123456', pin: '1'.repeat(600 * 1024) })
+    })
+    expect(oversizedPayload.status).toBe(413)
+
+    resetServerEnvCache()
+    stubCookieAndCsrfEnv('production', 'https://ceiltutor.example.ac.id')
+    const prodApp = createApiApp({
+      enableSessionResolution: false,
+      enableRateLimit: true,
+      rateLimitMax: 2,
+      authRouteController: createAuthController({
+        service: fakeService,
+        enableLoginRateLimit: true,
+        loginRateLimitMax: 20
+      })
+    })
+
+    const spoofedHostCsrf = await prodApp.request(
+      'https://evil.example/api/v1/auth/student/login',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          host: 'evil.example',
+          origin: 'https://evil.example'
+        },
+        body: JSON.stringify({ nim: '103022300001', otp: '123456', pin: '123456' })
+      }
+    )
+    expect(spoofedHostCsrf.status).toBe(403)
+
+    for (const nim of ['103022300001', '103022300002']) {
+      const ok = await prodApp.request(
+        'https://ceiltutor.example.ac.id/api/v1/auth/student/login',
+        {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            origin: 'https://ceiltutor.example.ac.id'
+          },
+          body: JSON.stringify({ nim, otp: '123456', pin: '123456' })
+        }
+      )
+      expect(ok.status).toBe(200)
+    }
+
+    const rotatedNimBlocked = await prodApp.request(
+      'https://ceiltutor.example.ac.id/api/v1/auth/student/login',
+      {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'https://ceiltutor.example.ac.id'
+        },
+        body: JSON.stringify({ nim: '103022300003', otp: '123456', pin: '123456' })
+      }
+    )
+    expect(rotatedNimBlocked.status).toBe(429)
   })
 })

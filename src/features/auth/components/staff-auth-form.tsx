@@ -23,8 +23,12 @@ function validateStaffFields(value: { email: string; password: string }) {
   return { fields }
 }
 
-export function StaffAuthForm() {
-  const staffMutation = useStaffLoginMutation()
+export interface StaffAuthFormProps {
+  nextPath?: string | null
+}
+
+export function StaffAuthForm({ nextPath = null }: StaffAuthFormProps) {
+  const staffMutation = useStaffLoginMutation({ redirectTo: nextPath })
   const [serverError, setServerError] = React.useState<unknown>(null)
 
   const form = useAppForm({
@@ -73,7 +77,7 @@ export function StaffAuthForm() {
             <field.TextField
               label="Email Staf"
               type="email"
-              placeholder="peneliti@ceiltutor.ac.id"
+              placeholder="peneliti@ceiltutor.ac.id…"
               spellCheck={false}
               translate="no"
               autoComplete="email"
@@ -85,7 +89,7 @@ export function StaffAuthForm() {
           {() => (
             <AuthPasswordField
               label="Kata Sandi"
-              placeholder="Masukkan kata sandi staf"
+              placeholder="Masukkan kata sandi staf…"
               autoComplete="current-password"
             />
           )}

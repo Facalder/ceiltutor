@@ -93,14 +93,29 @@ describe('OTP-only student lab gate resolution', () => {
     ).rejects.toBeInstanceOf(ForbiddenError)
 
     student = { ...student, banned: true }
-    await expect(
-      resolveEligibleStudentAndLabGate(deps, {
-        nim: '2201020045',
-        otp: '999999',
-        now,
-        meta: baseMeta
-      })
-    ).rejects.toBeInstanceOf(UnauthorizedError)
+    const wrongOtpErr = await resolveEligibleStudentAndLabGate(deps, {
+      nim: '2201020045',
+      otp: '999999',
+      now,
+      meta: baseMeta
+    }).catch((err: unknown) => err)
+    expect(wrongOtpErr).toBeInstanceOf(UnauthorizedError)
     expect(logs.at(-1)?.eventType).toBe('login_failed_otp')
+
+    const missingStudentDeps = {
+      ...deps,
+      repository: {
+        ...(deps.repository as object),
+        findActiveUserByNim: async () => null
+      } as never
+    }
+    const missingNimWrongOtpErr = await resolveEligibleStudentAndLabGate(missingStudentDeps, {
+      nim: '9999999999',
+      otp: '999999',
+      now,
+      meta: baseMeta
+    }).catch((err: unknown) => err)
+    expect(missingNimWrongOtpErr).toBeInstanceOf(UnauthorizedError)
+    expect((missingNimWrongOtpErr as Error).message).toBe((wrongOtpErr as Error).message)
   })
 })

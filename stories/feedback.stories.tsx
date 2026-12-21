@@ -10,6 +10,7 @@ import {
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
 import { FormErrorAlert } from '@/components/ui/form'
+import { LoadingStatus } from '@/components/ui/loading-status'
 import { Spinner } from '@/components/ui/spinner'
 import {
   Empty,
@@ -149,5 +150,24 @@ export const EmptyAndToasts: Story = () => (
         Toast Error + Aksi
       </Button>
     </div>
+  </div>
+)
+
+export const LoadingStatusVariants: Story = () => (
+  <div className="flex max-w-2xl flex-col gap-4">
+    <LoadingStatus status="fetching" indeterminate />
+    <LoadingStatus
+      status="filtering"
+      description="Menyesuaikan daftar protokol berdasarkan kata kunci aktif."
+      indeterminate
+    />
+    <LoadingStatus
+      status="exporting"
+      description="Menggabungkan turn percakapan ber-label konsensus (RQ1)."
+      progress={68}
+    />
+    <LoadingStatus status="saving" progress={100} />
+    <LoadingStatus variant="inline" status="syncing" progress={42} />
+    <LoadingStatus variant="card" status="fetching" rows={3} />
   </div>
 )

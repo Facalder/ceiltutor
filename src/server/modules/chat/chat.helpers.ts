@@ -81,7 +81,10 @@ export function getDefaultChatServiceDeps(): ChatServiceDeps {
       activityEventsService.recordSystemActivityEvent(params, executor),
     runInTransaction: (fn) => getDb().transaction(fn),
     now: () => new Date(),
-    getHistoryLimit: () => getEnv().DB_MAX_PAGE_LIMIT
+    getHistoryLimit: () => {
+      const env = getEnv()
+      return Math.min(env.CHAT_HISTORY_MAX_TURNS, env.DB_MAX_PAGE_LIMIT)
+    }
   }
 }
 

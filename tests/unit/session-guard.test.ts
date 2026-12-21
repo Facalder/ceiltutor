@@ -169,4 +169,24 @@ describe('session guard and RBAC middlewares', () => {
     })
     expect(await trustedRes.json()).toEqual({ ip: '203.0.113.99' })
   })
+
+  it('clears stale session cookies when requireAuth rejects an expired or missing session', async () => {
+    const clearCookiesSpy = vi.fn(async () => ['better-auth.session_token=; Max-Age=0; Path=/'])
+    const guards = createSessionGuards({
+      hasSessionCookie: () => true,
+      getSessionFromHeaders: async () => null,
+      clearSessionCookies: clearCookiesSpy
+    })
+
+    const app = new Hono<AppEnv>()
+    app.onError(globalErrorHandler)
+    app.get('/protected', guards.requireAuth, (c) => c.json({ ok: true }))
+
+    const res = await app.request('/protected', {
+      headers: { cookie: 'better-auth.session_token=stale' }
+    })
+    expect(res.status).toBe(401)
+    expect(clearCookiesSpy).toHaveBeenCalledTimes(1)
+    expect(res.headers.get('set-cookie')).toContain('Max-Age=0')
+  })
 })

@@ -1,31 +1,14 @@
 'use client'
 
 import * as React from 'react'
-import {
-  type ColumnFiltersState,
-  type ColumnVisibilityState,
-  createColumnHelper,
-  type PaginationState,
-  type Row,
-  type RowData,
-  type RowSelectionState,
-  type SortingState,
-  type TableOptions,
-  useTable
-} from '@tanstack/react-table'
+import { createColumnHelper, type RowData } from '@tanstack/react-table'
+import { LoadingStatus } from '@/components/ui/loading-status'
 import { cn } from '@/lib/utils'
+import { DataTablePaginationSlot } from './cursor-pagination-bar'
 import { DataTableActionOverlay } from './data-table-action-overlay'
-import { createActionsColumn, useDataTableRowActions } from './data-table-actions'
-import { DataTablePagination } from './data-table-controls'
-import {
-  type DataTableActionsConfig,
-  dataTableFeatures,
-  type DataTableFeatures,
-  type DataTableFilterConfig
-} from './data-table-features'
+import { type DataTableFeatures, hasRowViewAction } from './data-table-features'
 import { DataTableSelectionBar } from './data-table-selection-bar'
 import {
-  createSelectionColumn,
   DataTableDefaultMobileCard,
   DataTableDesktopView,
   DataTableEmpty,
@@ -33,145 +16,67 @@ import {
   DataTableLoading
 } from './data-table-states'
 import { DataTableToolbar } from './data-table-toolbar'
+import { type DataTableProps, useDataTableController } from './use-data-table'
+
+export type { DataTableProps }
 
 export function createDataTableColumnHelper<TData extends RowData>() {
   return createColumnHelper<DataTableFeatures, TData>()
 }
 
-export interface DataTableProps<TData extends RowData> {
-  data: TData[]
-  columns: TableOptions<DataTableFeatures, TData>['columns']
-  getRowId?: (row: TData, index: number) => string
-  pageSize?: number
-  pageSizeOptions?: number[]
-  enableSearch?: boolean
-  searchPlaceholder?: string
-  filters?: DataTableFilterConfig[]
-  columnLabels?: Record<string, string>
-  enableSorting?: boolean
-  enableColumnVisibility?: boolean
-  enableRowSelection?: boolean
-  initialColumnVisibility?: ColumnVisibilityState
-  toolbarActions?: React.ReactNode
-  actions?: DataTableActionsConfig<TData>
-  isLoading?: boolean
-  loadingLabel?: string
-  error?: string | null
-  onRetry?: () => void
-  emptyTitle?: string
-  emptyDescription?: string
-  emptyAction?: React.ReactNode
-  mobileMode?: 'cards' | 'scroll'
-  striped?: boolean
-  renderMobileCard?: (row: Row<DataTableFeatures, TData>) => React.ReactNode
-  className?: string
-}
-
-function DataTable<TData extends RowData>({
-  data,
-  columns,
-  getRowId,
-  pageSize = 10,
-  pageSizeOptions = [10, 20, 50, 100],
-  enableSearch = true,
-  searchPlaceholder = 'Cari data…',
-  filters,
-  columnLabels,
-  enableSorting = true,
-  enableColumnVisibility = true,
-  enableRowSelection = false,
-  initialColumnVisibility,
-  toolbarActions,
-  actions,
-  isLoading = false,
-  loadingLabel = 'Memuat data tabel…',
-  error = null,
-  onRetry,
-  emptyTitle = 'Belum ada data tersedia',
-  emptyDescription = 'Data akan tampil di sini setelah ditambahkan atau filter diubah.',
-  emptyAction,
-  mobileMode = 'cards',
-  striped = false,
-  renderMobileCard,
-  className
-}: DataTableProps<TData>) {
-  const [sorting, setSorting] = React.useState<SortingState>([])
-  const [globalFilter, setGlobalFilter] = React.useState('')
-  const [columnFilters, setColumnFilters] = React.useState<ColumnFiltersState>([])
-  const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>(
-    initialColumnVisibility ?? {}
-  )
-  const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({})
-  const [pagination, setPagination] = React.useState<PaginationState>({
-    pageIndex: 0,
-    pageSize
-  })
+function DataTable<TData extends RowData>(props: DataTableProps<TData>) {
+  const {
+    pageSizeOptions = [10, 20, 50, 100],
+    enableSearch = true,
+    searchPlaceholder = 'Cari data…',
+    filters,
+    toolbarFilters,
+    hasActiveExternalFilters = false,
+    onResetExternalFilters,
+    columnLabels,
+    enableSorting = true,
+    enableColumnVisibility = true,
+    enableRowSelection = false,
+    toolbarActions,
+    actions,
+    paginationConfig,
+    isLoading = false,
+    isFetching = false,
+    loadingLabel = 'Data sedang diambil…',
+    fetchingLabel,
+    fetchingStatus,
+    fetchingProgress,
+    error = null,
+    onRetry,
+    emptyTitle = 'Belum ada data tersedia',
+    emptyDescription = 'Data akan tampil di sini setelah ditambahkan atau filter diubah.',
+    emptyAction,
+    mobileMode = 'cards',
+    striped = false,
+    renderMobileCard,
+    className
+  } = props
 
   const {
+    table,
+    activeSearchValue,
+    columnFilters,
+    setColumnFilters,
+    handleSearchChange,
+    handleSearchCommit,
     panelState,
     setPanelState,
     deleteTargets,
     setDeleteTargets,
     handleOpenView,
     handleOpenEdit
-  } = useDataTableRowActions(actions, columns.length)
+  } = useDataTableController(props)
 
-  const resolvedColumns = React.useMemo(() => {
-    const actionColumn = createActionsColumn<TData>({
-      actions,
-      onEdit: handleOpenEdit,
-      onRequestDelete: (row) => setDeleteTargets([row])
-    })
-    if (!enableRowSelection) {
-      return [...columns, actionColumn]
-    }
-    return [createSelectionColumn<TData>(), ...columns, actionColumn]
-  }, [actions, columns, enableRowSelection, handleOpenEdit, setDeleteTargets])
-
-  const table = useTable({
-    features: dataTableFeatures,
-    columns: resolvedColumns,
-    data,
-    getRowId,
-    enableSorting,
-    enableHiding: enableColumnVisibility,
-    enableRowSelection,
-    defaultColumn: {
-      filterFn: 'inValues'
-    },
-    state: {
-      sorting,
-      globalFilter,
-      columnFilters,
-      columnVisibility,
-      rowSelection,
-      pagination
-    },
-    onSortingChange: setSorting,
-    onGlobalFilterChange: (updater) => {
-      setGlobalFilter(updater)
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-    },
-    onColumnFiltersChange: (updater) => {
-      setColumnFilters(updater)
-      setPagination((prev) => ({ ...prev, pageIndex: 0 }))
-    },
-    onColumnVisibilityChange: setColumnVisibility,
-    onRowSelectionChange: setRowSelection,
-    onPaginationChange: setPagination
-  })
-
-  if (error) {
-    return <DataTableError error={error} onRetry={onRetry} className={className} />
-  }
-
-  if (isLoading) {
-    return <DataTableLoading label={loadingLabel} />
-  }
-
+  const canViewRow = hasRowViewAction(actions)
   const rows = table.getRowModel().rows
   const filteredTotal = table.getFilteredRowModel().rows.length
-  const hasFiltersOrSearch = Boolean(globalFilter.trim()) || columnFilters.length > 0
+  const hasFiltersOrSearch =
+    Boolean(activeSearchValue.trim()) || columnFilters.length > 0 || hasActiveExternalFilters
   const selectedRows = enableRowSelection
     ? table.getSelectedRowModel().rows.map((row) => row.original)
     : []
@@ -179,6 +84,7 @@ function DataTable<TData extends RowData>({
   const showToolbar =
     enableSearch ||
     Boolean(filters?.length) ||
+    Boolean(toolbarFilters) ||
     enableSorting ||
     enableColumnVisibility ||
     Boolean(toolbarActions)
@@ -188,10 +94,14 @@ function DataTable<TData extends RowData>({
       {showToolbar && (
         <DataTableToolbar
           table={table}
-          searchValue={enableSearch ? globalFilter : undefined}
-          onSearchChange={enableSearch ? setGlobalFilter : undefined}
+          searchValue={enableSearch ? activeSearchValue : undefined}
+          onSearchChange={enableSearch ? handleSearchChange : undefined}
+          onSearchCommit={enableSearch ? handleSearchCommit : undefined}
           searchPlaceholder={searchPlaceholder}
           filters={filters}
+          toolbarFilters={toolbarFilters}
+          hasActiveExternalFilters={hasActiveExternalFilters}
+          onResetExternalFilters={onResetExternalFilters}
           columnLabels={columnLabels}
           enableSorting={enableSorting}
           enableColumnVisibility={enableColumnVisibility}
@@ -199,19 +109,39 @@ function DataTable<TData extends RowData>({
         />
       )}
 
-      {rows.length === 0 ? (
+      {isFetching && !isLoading ? (
+        <LoadingStatus
+          variant="banner"
+          status={fetchingStatus ?? (hasFiltersOrSearch ? 'filtering' : 'fetching')}
+          label={fetchingLabel}
+          progress={fetchingProgress}
+          indeterminate={fetchingProgress === undefined}
+        />
+      ) : null}
+
+      {error ? (
+        <DataTableError error={error} onRetry={onRetry} />
+      ) : isLoading ? (
+        <DataTableLoading label={loadingLabel} />
+      ) : rows.length === 0 ? (
         <DataTableEmpty
           hasFiltersOrSearch={hasFiltersOrSearch}
           emptyTitle={emptyTitle}
           emptyDescription={emptyDescription}
           emptyAction={emptyAction}
           onResetFilters={() => {
-            setGlobalFilter('')
+            handleSearchCommit('')
             setColumnFilters([])
+            onResetExternalFilters?.()
           }}
         />
       ) : (
-        <>
+        <div
+          className={cn(
+            'flex flex-col gap-4 transition-opacity duration-150',
+            isFetching && 'opacity-65'
+          )}
+        >
           {mobileMode === 'cards' && (
             <div className="flex flex-col gap-3 md:hidden">
               {rows.map((row) => (
@@ -224,7 +154,7 @@ function DataTable<TData extends RowData>({
                       table={table}
                       columnLabels={columnLabels}
                       enableRowSelection={enableRowSelection}
-                      onRowClick={handleOpenView}
+                      onRowClick={canViewRow ? handleOpenView : undefined}
                     />
                   )}
                 </React.Fragment>
@@ -237,16 +167,18 @@ function DataTable<TData extends RowData>({
             rows={rows}
             mobileMode={mobileMode}
             striped={striped}
-            onRowClick={handleOpenView}
+            onRowClick={canViewRow ? handleOpenView : undefined}
           />
 
-          <DataTablePagination
+          <DataTablePaginationSlot
             table={table}
-            totalRows={filteredTotal}
+            paginationConfig={paginationConfig}
+            rowCount={rows.length}
+            filteredTotal={filteredTotal}
             pageSizeOptions={pageSizeOptions}
             selectedCount={selectedCount}
           />
-        </>
+        </div>
       )}
 
       {enableRowSelection && (

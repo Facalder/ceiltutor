@@ -95,7 +95,7 @@ export function CodeEditorStatusNote({
           : 'bg-surface text-muted-foreground'
       )}
     >
-      {note.tone === 'error' && <WarningIcon className="size-3.5 shrink-0" />}
+      {note.tone === 'error' && <WarningIcon aria-hidden="true" className="size-3.5 shrink-0" />}
       <span>{note.text}</span>
     </div>
   )

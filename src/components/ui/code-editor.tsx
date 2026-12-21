@@ -21,6 +21,7 @@ export interface CodeEditorProps {
   defaultValue?: string
   onChange?: (nextValue: string) => void
   language?: CodeEditorLanguage
+  enableAutocomplete?: boolean
   title?: string
   placeholder?: string
   readOnly?: boolean
@@ -73,6 +74,7 @@ export function CodeEditor({
   defaultValue = '',
   onChange,
   language = 'go',
+  enableAutocomplete = false,
   title,
   placeholder = 'Tulis atau tempel kode di sini…',
   readOnly = false,
@@ -161,6 +163,7 @@ export function CodeEditor({
   const editor = useCodeEditor({
     value: activeValue,
     language,
+    enableAutocomplete,
     readOnly,
     lineNumbersEnabled: lineNumbers,
     wrap: isWrapped,

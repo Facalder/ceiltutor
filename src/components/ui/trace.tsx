@@ -107,7 +107,7 @@ function TraceCollapsibleTrigger({
     >
       {children}
       <TraceIcon className="transition-transform group-aria-expanded/trace-collapsible-trigger:rotate-90">
-        <CaretRightIcon weight="duotone" />
+        <CaretRightIcon color="var(--primary)" weight="duotone" aria-hidden="true" />
       </TraceIcon>
     </CollapsibleTrigger>
   )

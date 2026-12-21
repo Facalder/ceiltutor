@@ -3,8 +3,12 @@ import { and, eq, inArray, ne } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
 import { clampPageLimit } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
-import { session, sessionAccessLogs } from '@/server/db/schema'
-import type { AuthOpenSessionRecord, SessionAccessLogInput } from './auth.types'
+import { labSessions, session, sessionAccessLogs } from '@/server/db/schema'
+import type {
+  AuthOpenSessionRecord,
+  LabSessionExpiryStatusRecord,
+  SessionAccessLogInput
+} from './auth.types'
 
 export const authSessionRepository = {
   async findOpenSessionsByUserId(
@@ -20,13 +24,40 @@ export const authSessionRepository = {
             id: session.id,
             userId: session.userId,
             expiresAt: session.expiresAt,
-            isRevoked: session.isRevoked
+            isRevoked: session.isRevoked,
+            labSessionId: session.labSessionId,
+            labSessionIsActive: labSessions.isActive,
+            labSessionEndsAt: labSessions.endsAt,
+            labSessionDeletedAt: labSessions.deletedAt
           })
           .from(session)
+          .leftJoin(labSessions, eq(session.labSessionId, labSessions.id))
           .where(and(eq(session.userId, userId), eq(session.isRevoked, false)))
           .limit(clampPageLimit()),
       { requestId }
     )
+  },
+
+  async findLabSessionExpiryStatus(
+    labSessionId: string,
+    executor: DbExecutor = getDb(),
+    requestId?: string
+  ): Promise<LabSessionExpiryStatusRecord | null> {
+    const rows = await measureDbQuery(
+      'auth.findLabSessionExpiryStatus',
+      () =>
+        executor
+          .select({
+            isActive: labSessions.isActive,
+            endsAt: labSessions.endsAt,
+            deletedAt: labSessions.deletedAt
+          })
+          .from(labSessions)
+          .where(eq(labSessions.id, labSessionId))
+          .limit(1),
+      { requestId }
+    )
+    return rows[0] ?? null
   },
 
   async revokeSessionsByIds(

@@ -29,12 +29,12 @@ export default function SegmentError({ error, reset }: ErrorPageProps) {
             Sistem mengalami gangguan saat memuat tampilan ini. Coba muat ulang halaman.
           </EmptyDescription>
           {error.digest ? (
-            <p className="font-mono text-xs text-muted-foreground">Referensi: {error.digest}</p>
+            <p className="type-code text-muted-foreground">Referensi: {error.digest}</p>
           ) : null}
         </EmptyHeader>
         <EmptyContent>
           <Button type="button" onClick={reset}>
-            <ArrowCounterClockwiseIcon data-icon="inline-start" />
+            <ArrowCounterClockwiseIcon data-icon="inline-start" aria-hidden="true" />
             Muat Ulang Halaman
           </Button>
         </EmptyContent>

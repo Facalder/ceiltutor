@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios'
+import { isAxiosError, isCancel } from 'axios'
 import type { ApiErrorPayload } from '@/shared/api-contract'
 
 export class ApiClientError extends Error {
@@ -49,6 +49,14 @@ const CLIENT_FALLBACK_MESSAGE =
 export function normalizeApiError(error: unknown): ApiClientError {
   if (error instanceof ApiClientError) {
     return error
+  }
+
+  if (isCancel(error) || (isAxiosError(error) && error.code === 'ERR_CANCELED')) {
+    return new ApiClientError({
+      code: 'REQUEST_CANCELED',
+      message: 'Permintaan dibatalkan.',
+      status: 0
+    })
   }
 
   if (isAxiosError(error)) {

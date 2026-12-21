@@ -17,8 +17,12 @@ export function DataTableToolbar<TData extends RowData>({
   table,
   searchValue,
   onSearchChange,
+  onSearchCommit,
   searchPlaceholder = 'Cari data…',
   filters,
+  toolbarFilters,
+  hasActiveExternalFilters = false,
+  onResetExternalFilters,
   columnLabels,
   enableSorting = true,
   enableColumnVisibility = true,
@@ -27,22 +31,36 @@ export function DataTableToolbar<TData extends RowData>({
   table: ReactTable<DataTableFeatures, TData>
   searchValue?: string
   onSearchChange?: (value: string) => void
+  onSearchCommit?: (overrideValue?: string) => void
   searchPlaceholder?: string
   filters?: DataTableFilterConfig[]
+  toolbarFilters?: React.ReactNode
+  hasActiveExternalFilters?: boolean
+  onResetExternalFilters?: () => void
   columnLabels?: Record<string, string>
   enableSorting?: boolean
   enableColumnVisibility?: boolean
   actions?: React.ReactNode
 }) {
   const activeFilterCount = table.state.columnFilters.length
-  const hasAnyActiveFilter = Boolean(searchValue?.trim()) || activeFilterCount > 0
+  const hasAnyActiveFilter =
+    Boolean(searchValue?.trim()) || activeFilterCount > 0 || hasActiveExternalFilters
 
   const hasControls =
-    Boolean(filters?.length) || enableSorting || enableColumnVisibility || hasAnyActiveFilter
+    Boolean(filters?.length) ||
+    Boolean(toolbarFilters) ||
+    enableSorting ||
+    enableColumnVisibility ||
+    hasAnyActiveFilter
 
   const handleResetFilters = () => {
-    onSearchChange?.('')
+    if (onSearchCommit) {
+      onSearchCommit('')
+    } else {
+      onSearchChange?.('')
+    }
     table.resetColumnFilters()
+    onResetExternalFilters?.()
   }
 
   return (
@@ -59,6 +77,12 @@ export function DataTableToolbar<TData extends RowData>({
             <InputGroupInput
               value={searchValue ?? ''}
               onChange={(event) => onSearchChange(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  onSearchCommit?.()
+                }
+              }}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
               autoComplete="off"
@@ -67,7 +91,7 @@ export function DataTableToolbar<TData extends RowData>({
               <InputGroupAddon align="inline-end">
                 <InputGroupClear
                   visible={Boolean(searchValue)}
-                  onClear={() => onSearchChange('')}
+                  onClear={() => (onSearchCommit ? onSearchCommit('') : onSearchChange(''))}
                   aria-label="Bersihkan pencarian"
                 />
               </InputGroupAddon>
@@ -82,6 +106,8 @@ export function DataTableToolbar<TData extends RowData>({
                 <DataTableFilterMenu table={table} filter={filter} />
               </div>
             ))}
+
+            {toolbarFilters}
 
             {enableSorting && (
               <div className="min-w-0 sm:flex-1 lg:flex-none">
@@ -103,7 +129,7 @@ export function DataTableToolbar<TData extends RowData>({
                   className="w-full lg:w-auto"
                   onClick={handleResetFilters}
                 >
-                  <ArrowCounterClockwiseIcon data-icon="inline-start" />
+                  <ArrowCounterClockwiseIcon data-icon="inline-start" aria-hidden="true" />
                   Reset
                 </Button>
               </div>

@@ -34,17 +34,9 @@ export const problemVersionSchema = createVersionCodeSchema(
 )
 
 export const problemTestCaseSchema = z.object({
-  input: z.string().max(4000, 'Input test case maksimal 4000 karakter'),
-  expectedOutput: z
-    .string()
-    .trim()
-    .min(1, 'Expected output test case wajib diisi')
-    .max(4000, 'Expected output maksimal 4000 karakter'),
-  actualOutput: z
-    .string()
-    .trim()
-    .min(1, 'Actual output test case wajib diisi')
-    .max(4000, 'Actual output maksimal 4000 karakter')
+  input: z.string(),
+  expectedOutput: z.string().trim().min(1, 'Expected output test case wajib diisi'),
+  actualOutput: z.string().trim().min(1, 'Actual output test case wajib diisi')
 })
 
 export const listProblemsQuerySchema = z.object({
@@ -73,18 +65,14 @@ export const createProblemSchema = z.object({
   meetingNumber: meetingNumberSchema,
   topic: z.string().trim().min(2, 'Topik minimal 2 karakter').max(120),
   bugCategory: z.string().trim().min(2, 'Kategori bug minimal 2 karakter').max(120),
-  description: z.string().trim().min(10, 'Deskripsi soal minimal 10 karakter').max(12000),
-  starterCode: z.string().trim().min(10, 'Starter code minimal 10 karakter').max(20000),
+  description: z.string().trim().min(10, 'Deskripsi soal minimal 10 karakter'),
+  starterCode: z.string().trim().min(10, 'Starter code minimal 10 karakter'),
   testCases: z
     .array(problemTestCaseSchema)
     .min(1, 'Minimal satu test case wajib diisi')
     .max(20, 'Maksimal 20 test case per soal'),
-  referenceFaultLocation: z
-    .string()
-    .trim()
-    .min(2, 'Lokasi referensi bug minimal 2 karakter')
-    .max(500),
-  referenceSolution: z.string().trim().min(10, 'Solusi referensi minimal 10 karakter').max(20000),
+  referenceFaultLocation: z.string().trim().min(2, 'Lokasi referensi bug minimal 2 karakter'),
+  referenceSolution: z.string().trim().min(10, 'Solusi referensi minimal 10 karakter'),
   isActive: z.boolean().default(true)
 })
 
@@ -97,18 +85,8 @@ export const updateProblemSchema = z
     meetingNumber: z.number().int().min(1).max(3).optional(),
     topic: z.string().trim().min(2, 'Topik minimal 2 karakter').max(120).optional(),
     bugCategory: z.string().trim().min(2, 'Kategori bug minimal 2 karakter').max(120).optional(),
-    description: z
-      .string()
-      .trim()
-      .min(10, 'Deskripsi soal minimal 10 karakter')
-      .max(12000)
-      .optional(),
-    starterCode: z
-      .string()
-      .trim()
-      .min(10, 'Starter code minimal 10 karakter')
-      .max(20000)
-      .optional(),
+    description: z.string().trim().min(10, 'Deskripsi soal minimal 10 karakter').optional(),
+    starterCode: z.string().trim().min(10, 'Starter code minimal 10 karakter').optional(),
     testCases: z
       .array(problemTestCaseSchema)
       .min(1, 'Minimal satu test case wajib diisi')
@@ -118,14 +96,8 @@ export const updateProblemSchema = z
       .string()
       .trim()
       .min(2, 'Lokasi referensi bug minimal 2 karakter')
-      .max(500)
       .optional(),
-    referenceSolution: z
-      .string()
-      .trim()
-      .min(10, 'Solusi referensi minimal 10 karakter')
-      .max(20000)
-      .optional(),
+    referenceSolution: z.string().trim().min(10, 'Solusi referensi minimal 10 karakter').optional(),
     isActive: z.boolean().optional()
   })
   .refine((data) => Object.values(data).some((value) => value !== undefined), {

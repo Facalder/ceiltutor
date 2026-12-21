@@ -7,6 +7,7 @@ import {
   loginStudent,
   logoutAuthSession
 } from '@/features/auth/api/auth.api'
+import { resolvePostAuthPath } from '@/features/auth/hooks/use-auth'
 import { apiClient } from '@/lib/axios'
 import { makeQueryClient } from '@/lib/query-client'
 import { ApiClientError } from '@/shared/api-error'
@@ -204,5 +205,17 @@ describe('fe-auth helpers & api', () => {
         })
       ])
     }
+  })
+
+  it('resolves post-auth paths safely per role and rejects invalid next targets', () => {
+    expect(resolvePostAuthPath('admin')).toBe('/dashboard/admin')
+    expect(resolvePostAuthPath('moderator')).toBe('/dashboard/lab-ops')
+    expect(resolvePostAuthPath('student')).toBe('/lab/consent')
+
+    expect(resolvePostAuthPath('admin', '/dashboard/admin/users?page=2')).toBe(
+      '/dashboard/admin/users?page=2'
+    )
+    expect(resolvePostAuthPath('moderator', '/dashboard/admin/users')).toBe('/dashboard/lab-ops')
+    expect(resolvePostAuthPath('student', '//evil.example/lab/consent')).toBe('/lab/consent')
   })
 })

@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, desc, eq, gt, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { labSessions, session, sessionAccessLogs, user } from '@/server/db/schema'
 import type { ListMonitorSessionsFilter, MonitorActiveSessionRow } from './session-monitor.types'
@@ -34,7 +35,7 @@ function buildMonitorSessionsWhere(filter: ListMonitorSessionsFilter): SQL {
     conditions.push(eq(session.labSessionId, filter.labSessionId))
   }
   if (filter.search) {
-    const pattern = `%${filter.search}%`
+    const pattern = toContainsIlikePattern(filter.search)
     conditions.push(or(ilike(user.name, pattern), ilike(user.nim, pattern))!)
   }
   return and(...conditions)!

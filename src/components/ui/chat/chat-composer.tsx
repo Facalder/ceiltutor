@@ -132,7 +132,7 @@ function ChatComposerSubmit({
       className={cn('shrink-0', className)}
       {...props}
     >
-      {isPending ? <Spinner /> : <ArrowUpIcon />}
+      {isPending ? <Spinner /> : <ArrowUpIcon aria-hidden="true" />}
     </Button>
   )
 }
@@ -163,7 +163,7 @@ function ChatComposerMenuTrigger({
         />
       }
     >
-      {children ?? <PlusCircleIcon />}
+      {children ?? <PlusCircleIcon aria-hidden="true" />}
     </DropdownMenuTrigger>
   )
 }

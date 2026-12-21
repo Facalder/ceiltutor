@@ -15,6 +15,9 @@ export function makeQueryClient(options?: QueryClientOptions): QueryClient {
     suppressGlobalErrorToast: boolean
   ) => {
     const normalized = normalizeApiError(error)
+    if (normalized.code === 'REQUEST_CANCELED') {
+      return
+    }
     if (normalized.isUnauthorized) {
       options?.onUnauthorized?.(normalized, activeClient)
     }
@@ -38,6 +41,9 @@ export function makeQueryClient(options?: QueryClientOptions): QueryClient {
         staleTime: env.NEXT_PUBLIC_QUERY_STALE_TIME_MS,
         retry: (failureCount, error) => {
           const normalized = normalizeApiError(error)
+          if (normalized.code === 'REQUEST_CANCELED') {
+            return false
+          }
           if (normalized.status >= 400 && normalized.status < 500) {
             return false
           }

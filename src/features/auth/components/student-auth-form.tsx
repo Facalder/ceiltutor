@@ -16,6 +16,7 @@ import { AuthPinOtpField } from './auth-fields'
 export interface StudentAuthFormProps {
   mode: StudentAuthMode
   onModeChange: (mode: StudentAuthMode) => void
+  nextPath?: string | null
 }
 
 function resolveModeSwitchAction(
@@ -54,9 +55,9 @@ function validateStudentFields(
   return { fields }
 }
 
-export function StudentAuthForm({ mode, onModeChange }: StudentAuthFormProps) {
-  const loginMutation = useStudentLoginMutation()
-  const activateMutation = useActivateStudentPinMutation()
+export function StudentAuthForm({ mode, onModeChange, nextPath = null }: StudentAuthFormProps) {
+  const loginMutation = useStudentLoginMutation({ redirectTo: nextPath })
+  const activateMutation = useActivateStudentPinMutation({ redirectTo: nextPath })
   const [serverError, setServerError] = React.useState<unknown>(null)
 
   const form = useAppForm({
@@ -150,7 +151,8 @@ export function StudentAuthForm({ mode, onModeChange }: StudentAuthFormProps) {
             {(field) => (
               <field.TextField
                 label="NIM Peserta"
-                placeholder="Contoh: 2201020045"
+                placeholder="Contoh: 2201020045…"
+                inputMode="numeric"
                 spellCheck={false}
                 translate="no"
                 autoComplete="off"
@@ -162,7 +164,8 @@ export function StudentAuthForm({ mode, onModeChange }: StudentAuthFormProps) {
             {(field) => (
               <field.TextField
                 label="OTP Gerbang Lab"
-                placeholder="Contoh: 482910"
+                placeholder="Contoh: 482910…"
+                inputMode="numeric"
                 spellCheck={false}
                 translate="no"
                 autoComplete="off"

@@ -198,3 +198,65 @@ describe('complexity static rules (max if depth <= 4)', () => {
     expect(checkComplexityRules('src/server/policy/deep-else.ts', tooDeepInElse)).toHaveLength(1)
   })
 })
+
+describe('frontend accessibility & form attribute static rules', () => {
+  it('accepts accessible controls, SelectGroup, ellipsis placeholders, and aria-hidden icons', () => {
+    const valid = [
+      "import { CheckIcon } from '@phosphor-icons/react'",
+      'export function GoodForm() {',
+      '  return (',
+      '    <Field>',
+      '      <FieldLabel htmlFor="lab-nim">NIM</FieldLabel>',
+      '      <Input id="lab-nim" name="nim" autoComplete="off" placeholder="Contoh: 2201020045…" />',
+      '      <Select name="group">',
+      '        <SelectTrigger id="lab-group"><SelectValue /></SelectTrigger>',
+      '        <SelectContent>',
+      '          <SelectGroup><SelectItem value="a">Pilihan A</SelectItem></SelectGroup>',
+      '        </SelectContent>',
+      '      </Select>',
+      '      <CheckIcon aria-hidden="true" />',
+      '    </Field>',
+      '  )',
+      '}'
+    ].join('\n')
+
+    expect(
+      checkFrontendPatternRules('src/features/moderator-ops/components/good-form.tsx', valid)
+    ).toEqual([])
+  })
+
+  it('rejects transition-all, missing name/autoComplete/placeholder, ASCII dots, SelectGroup omission, redundant aria-label, and naked icons', () => {
+    const invalid = [
+      "import { CheckIcon, WarningIcon } from '@phosphor-icons/react'",
+      'export function BadForm() {',
+      '  return (',
+      '    <Field className="transition-all">',
+      '      <FieldLabel htmlFor="bad-select">Kondisi</FieldLabel>',
+      '      <Input id="bad-input" placeholder="Isi nilai..." />',
+      '      <Select>',
+      '        <SelectTrigger id="bad-select" aria-label="Pilih kondisi"><SelectValue /></SelectTrigger>',
+      '        <SelectContent><SelectItem value="x">Opsi X</SelectItem></SelectContent>',
+      '      </Select>',
+      '      <span>Memuat...</span>',
+      '      <CheckIcon />',
+      '      <span aria-hidden="true"><WarningIcon /></span>',
+      '    </Field>',
+      '  )',
+      '}'
+    ].join('\n')
+
+    const violations = checkFrontendPatternRules(
+      'src/features/admin-dashboard/components/bad-form.tsx',
+      invalid
+    )
+    expect(violations.some((v) => v.includes('transition-all'))).toBe(true)
+    expect(violations.some((v) => v.includes('atribut name'))).toBe(true)
+    expect(violations.some((v) => v.includes('autoComplete'))).toBe(true)
+    expect(violations.some((v) => v.includes("karakter elipsis '…'"))).toBe(true)
+    expect(violations.some((v) => v.includes('diakhiri karakter elipsis'))).toBe(true)
+    expect(violations.some((v) => v.includes('SelectGroup'))).toBe(true)
+    expect(violations.some((v) => v.includes('hapus aria-label redundan'))).toBe(true)
+    expect(violations.some((v) => v.includes('<CheckIcon>'))).toBe(true)
+    expect(violations.some((v) => v.includes('<WarningIcon>'))).toBe(false)
+  })
+})

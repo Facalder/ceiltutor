@@ -11,6 +11,8 @@ export const SIDEBAR_WIDTH_MOBILE = '18rem'
 const SIDEBAR_WIDTH_ICON = '3rem'
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b'
 
+export type SidebarDesktopBreakpoint = 'md' | 'lg'
+
 export type SidebarContextProps = {
   state: 'expanded' | 'collapsed'
   open: boolean
@@ -18,6 +20,7 @@ export type SidebarContextProps = {
   openMobile: boolean
   setOpenMobile: (open: boolean) => void
   isMobile: boolean
+  desktopBreakpoint: SidebarDesktopBreakpoint
   toggleSidebar: () => void
 }
 
@@ -36,6 +39,7 @@ export function SidebarProvider({
   defaultOpen = true,
   open: openProp,
   onOpenChange: setOpenProp,
+  drawerBreakpoint = 768,
   className,
   style,
   children,
@@ -44,8 +48,10 @@ export function SidebarProvider({
   defaultOpen?: boolean
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  drawerBreakpoint?: number
 }) {
-  const isMobile = useIsMobile()
+  const isMobile = useIsMobile(drawerBreakpoint)
+  const desktopBreakpoint: SidebarDesktopBreakpoint = drawerBreakpoint >= 1024 ? 'lg' : 'md'
   const [openMobile, setOpenMobile] = React.useState(false)
   const [internalOpen, setInternalOpen] = React.useState(defaultOpen)
   const open = openProp ?? internalOpen
@@ -90,11 +96,12 @@ export function SidebarProvider({
       open,
       setOpen,
       isMobile,
+      desktopBreakpoint,
       openMobile,
       setOpenMobile,
       toggleSidebar
     }),
-    [state, open, setOpen, isMobile, openMobile, setOpenMobile, toggleSidebar]
+    [state, open, setOpen, isMobile, desktopBreakpoint, openMobile, setOpenMobile, toggleSidebar]
   )
 
   return (

@@ -25,6 +25,7 @@ import {
   placeholder as cmPlaceholder
 } from '@codemirror/view'
 import type { CodeEditorLanguage } from './code-format'
+import { resolveAutocompleteExtensions } from './codemirror-autocomplete'
 import {
   createCeilTutorEditorTheme,
   createHighlightedLinesField,
@@ -38,6 +39,7 @@ export interface CursorPosition {
 
 export interface EditorCompartments {
   language: Compartment
+  autocomplete: Compartment
   readOnly: Compartment
   wrap: Compartment
   gutters: Compartment
@@ -47,6 +49,7 @@ export interface EditorCompartments {
 export function createEditorCompartments(): EditorCompartments {
   return {
     language: new Compartment(),
+    autocomplete: new Compartment(),
     readOnly: new Compartment(),
     wrap: new Compartment(),
     gutters: new Compartment(),
@@ -95,6 +98,7 @@ export function createStaticEditorExtensions(compartments: EditorCompartments): 
     createCeilTutorEditorTheme(),
     createHighlightedLinesField(),
     compartments.language.of([]),
+    compartments.autocomplete.of([]),
     compartments.readOnly.of([]),
     compartments.wrap.of([]),
     compartments.gutters.of([]),
@@ -114,6 +118,7 @@ export function buildCompartmentEffects(
   compartments: EditorCompartments,
   options: {
     language: CodeEditorLanguage
+    enableAutocomplete: boolean
     readOnly: boolean
     wrap: boolean
     lineNumbersEnabled: boolean
@@ -123,6 +128,13 @@ export function buildCompartmentEffects(
 ): StateEffect<unknown>[] {
   return [
     compartments.language.reconfigure(resolveLanguageExtensions(options.language)),
+    compartments.autocomplete.reconfigure(
+      resolveAutocompleteExtensions({
+        enabled: options.enableAutocomplete,
+        language: options.language,
+        readOnly: options.readOnly
+      })
+    ),
     compartments.readOnly.reconfigure([
       EditorState.readOnly.of(options.readOnly),
       EditorView.editable.of(!options.readOnly)

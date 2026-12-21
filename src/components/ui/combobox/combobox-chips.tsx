@@ -47,7 +47,7 @@ export function ComboboxChip({
           data-slot="combobox-chip-remove"
           aria-label="Hapus pilihan"
         >
-          <XCircleIcon className="pointer-events-none" />
+          <XCircleIcon aria-hidden="true" className="pointer-events-none" />
         </ComboboxPrimitive.ChipRemove>
       )}
     </ComboboxPrimitive.Chip>

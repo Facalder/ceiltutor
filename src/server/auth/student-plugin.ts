@@ -7,11 +7,23 @@ import { z } from 'zod'
 const issueAuthSessionBodySchema = z.object({
   userId: z.string().uuid(),
   labSessionId: z.string().uuid().nullable(),
+  expiresAt: z.string().datetime().nullable().optional(),
   deviceFingerprint: z.string().nullable().optional(),
   clientLabel: z.string().nullable().optional(),
   ipAddress: z.string().nullable().optional(),
   userAgent: z.string().nullable().optional()
 })
+
+function serializeSessionDate(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString()
+  }
+  const parsed = new Date(String(value))
+  return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString()
+}
 
 export function ceiltutorSessionPlugin() {
   return {
@@ -35,16 +47,22 @@ export function ceiltutorSessionPlugin() {
             })
           }
 
+          const customExpiresAt = ctx.body.expiresAt ? new Date(ctx.body.expiresAt) : null
+          const overrideData: Record<string, unknown> = {
+            labSessionId: ctx.body.labSessionId,
+            deviceFingerprint: ctx.body.deviceFingerprint ?? null,
+            clientLabel: ctx.body.clientLabel ?? null,
+            ipAddress: ctx.body.ipAddress ?? '',
+            userAgent: ctx.body.userAgent ?? ''
+          }
+          if (customExpiresAt && !Number.isNaN(customExpiresAt.getTime())) {
+            overrideData.expiresAt = customExpiresAt
+          }
+
           const createdSession = await ctx.context.internalAdapter.createSession(
             foundUser.id,
             false,
-            {
-              labSessionId: ctx.body.labSessionId,
-              deviceFingerprint: ctx.body.deviceFingerprint ?? null,
-              clientLabel: ctx.body.clientLabel ?? null,
-              ipAddress: ctx.body.ipAddress ?? '',
-              userAgent: ctx.body.userAgent ?? ''
-            },
+            overrideData,
             true
           )
 
@@ -68,6 +86,64 @@ export function ceiltutorSessionPlugin() {
               createdSession.updatedAt instanceof Date
                 ? createdSession.updatedAt.toISOString()
                 : new Date().toISOString()
+          })
+        }
+      ),
+      resolveAuthSession: createAuthEndpoint(
+        '/auth-session/resolve',
+        {
+          method: 'GET',
+          metadata: {
+            scope: 'server'
+          }
+        },
+        async (ctx) => {
+          const token = await ctx.getSignedCookie(
+            ctx.context.authCookies.sessionToken.name,
+            ctx.context.secret
+          )
+          if (!token) {
+            return ctx.json(null)
+          }
+
+          const found = await ctx.context.internalAdapter.findSession(token)
+          if (!found?.session || !found?.user) {
+            deleteSessionCookie(ctx)
+            return ctx.json(null)
+          }
+
+          const sessionRecord = found.session as unknown as Record<string, unknown>
+          const userRecord = found.user as unknown as Record<string, unknown>
+          const expiresAtIso = serializeSessionDate(sessionRecord.expiresAt)
+          const isRevoked = Boolean(sessionRecord.isRevoked)
+          const isExpired = expiresAtIso === null || new Date(expiresAtIso).getTime() <= Date.now()
+
+          if (isRevoked || isExpired) {
+            deleteSessionCookie(ctx)
+          }
+
+          return ctx.json({
+            session: {
+              id: String(sessionRecord.id),
+              userId: String(sessionRecord.userId),
+              token: String(sessionRecord.token),
+              expiresAt: expiresAtIso,
+              labSessionId:
+                typeof sessionRecord.labSessionId === 'string' ? sessionRecord.labSessionId : null,
+              lastPath: typeof sessionRecord.lastPath === 'string' ? sessionRecord.lastPath : null,
+              lastSeenAt: serializeSessionDate(sessionRecord.lastSeenAt),
+              isRevoked
+            },
+            user: {
+              id: String(userRecord.id),
+              name: String(userRecord.name),
+              email: String(userRecord.email),
+              role: String(userRecord.role),
+              nim: typeof userRecord.nim === 'string' ? userRecord.nim : null,
+              banned: Boolean(userRecord.banned),
+              banExpires: serializeSessionDate(userRecord.banExpires),
+              deletedAt: serializeSessionDate(userRecord.deletedAt)
+            }
           })
         }
       ),
