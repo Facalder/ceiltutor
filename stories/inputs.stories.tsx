@@ -51,6 +51,12 @@ const sessionItems = [
   { label: 'Pertemuan 3: Race Condition Channel (Go)', value: 'p3' }
 ]
 
+const conditionItems = [
+  { label: 'Treatment (HC0 sampai HC3)', value: 'treatment' },
+  { label: 'Control (Tanpa Ceiling)', value: 'control' },
+  { label: 'Pilot Study', value: 'pilot' }
+]
+
 const problemOptions = ['Bug Binary Search', 'NullPointerException Handler', 'Deadlock Goroutine']
 
 export const AllControls: Story = () => {
@@ -68,7 +74,7 @@ export const AllControls: Story = () => {
           <FieldLabel htmlFor="nim-input">NIM Mahasiswa</FieldLabel>
           <Input
             id="nim-input"
-            placeholder="Contoh: 2201020045"
+            placeholder="Contoh: 2201020045…"
             inputMode="numeric"
             spellCheck={false}
             translate="no"
@@ -143,6 +149,24 @@ export const AllControls: Story = () => {
         </Field>
 
         <Field>
+          <FieldLabel htmlFor="narrow-condition-select">Kondisi Target (Trigger Sempit)</FieldLabel>
+          <Select items={conditionItems} defaultValue="treatment">
+            <SelectTrigger id="narrow-condition-select" className="w-44">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectGroup>
+                {conditionItems.map((item) => (
+                  <SelectItem key={item.value} value={item.value}>
+                    {item.label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </Field>
+
+        <Field>
           <FieldLabel htmlFor="problem-combo">Cari Soal dengan Combobox</FieldLabel>
           <Combobox items={problemOptions}>
             <ComboboxInput id="problem-combo" placeholder="Ketik nama soal…" showClear />
@@ -204,7 +228,7 @@ export const AllControls: Story = () => {
         <Field>
           <div className="flex items-center justify-between">
             <FieldLabel>Batas Skor Likert ({threshold})</FieldLabel>
-            <span className="text-xs text-muted-foreground tabular-nums">{threshold} / 7</span>
+            <span className="type-meta text-muted-foreground tabular-nums">{threshold} / 7</span>
           </div>
           <Slider
             value={threshold}

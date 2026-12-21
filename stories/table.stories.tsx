@@ -13,9 +13,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue
+} from '@/components/ui/select'
+import {
   createDataTableColumnHelper,
   DataTable,
   DataTableColumnHeader,
+  DataTableFilterPopover,
   type DataTableMoreAction,
   Table,
   TableBody,
@@ -23,7 +31,8 @@ import {
   TableCell,
   TableHead,
   TableHeader,
-  TableRow
+  TableRow,
+  useStagedFilters
 } from '@/components/ui/table'
 import { toast } from '@/components/ui/toast'
 
@@ -507,3 +516,131 @@ export const PrimitiveTable: Story = () => (
     </Table>
   </div>
 )
+
+const BATCH_LANG_ITEMS = [
+  { value: 'all', label: 'Semua Bahasa' },
+  { value: 'Go', label: 'Go' },
+  { value: 'Java', label: 'Java' }
+]
+
+const BATCH_STATUS_ITEMS = [
+  { value: 'all', label: 'Semua Status' },
+  { value: 'active', label: 'Aktif' },
+  { value: 'locked', label: 'Terkunci' },
+  { value: 'completed', label: 'Selesai' }
+]
+
+export const BatchFilterAndDebouncedSearch: Story = () => {
+  const [search, setSearch] = React.useState('')
+  const [commitCount, setCommitCount] = React.useState(0)
+  const [isFetching, setIsFetching] = React.useState(false)
+  const filters = useStagedFilters({
+    initialValues: { language: 'all', sessionStatus: 'all' },
+    onCommit: () => setCommitCount((prev) => prev + 1)
+  })
+
+  const filtered = React.useMemo(
+    () =>
+      initialParticipants.filter((row) => {
+        if (filters.applied.language !== 'all' && row.language !== filters.applied.language) {
+          return false
+        }
+        if (
+          filters.applied.sessionStatus !== 'all' &&
+          row.sessionStatus !== filters.applied.sessionStatus
+        ) {
+          return false
+        }
+        const term = search.trim().toLowerCase()
+        if (!term) {
+          return true
+        }
+        return (
+          row.nim.toLowerCase().includes(term) ||
+          row.name.toLowerCase().includes(term) ||
+          row.labRoom.toLowerCase().includes(term)
+        )
+      }),
+    [filters.applied.language, filters.applied.sessionStatus, search]
+  )
+
+  return (
+    <div className="flex max-w-4xl flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+        <span data-testid="commit-count">Filter commit: {commitCount}</span>
+        <span data-testid="committed-search">Search: {search || '-'}</span>
+        <Button size="sm" variant="outline" onClick={() => setIsFetching((prev) => !prev)}>
+          {isFetching ? 'Hentikan Simulasi Fetch' : 'Simulasi Fetching'}
+        </Button>
+      </div>
+      <DataTable
+        data={filtered}
+        columns={columns}
+        getRowId={(row) => row.id}
+        striped
+        isFetching={isFetching}
+        searchValue={search}
+        onSearchChange={(next) => {
+          setSearch(next)
+          setCommitCount((prev) => prev + 1)
+        }}
+        searchPlaceholder="Cari NIM atau nama…"
+        hasActiveExternalFilters={filters.activeCount > 0}
+        onResetExternalFilters={filters.reset}
+        toolbarFilters={
+          <DataTableFilterPopover
+            activeCount={filters.activeCount}
+            isDirty={filters.isDirty}
+            title="Filter Peserta"
+            onApply={filters.apply}
+            onReset={filters.reset}
+            onDiscard={filters.discard}
+          >
+            <Field orientation="vertical">
+              <FieldLabel htmlFor="story-filter-lang">Bahasa</FieldLabel>
+              <Select
+                items={BATCH_LANG_ITEMS}
+                value={filters.draft.language}
+                onValueChange={(value) => filters.setDraftField('language', value ?? 'all')}
+              >
+                <SelectTrigger id="story-filter-lang" className="w-full" aria-label="Filter bahasa">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {BATCH_LANG_ITEMS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field orientation="vertical">
+              <FieldLabel htmlFor="story-filter-status">Status Sesi</FieldLabel>
+              <Select
+                items={BATCH_STATUS_ITEMS}
+                value={filters.draft.sessionStatus}
+                onValueChange={(value) => filters.setDraftField('sessionStatus', value ?? 'all')}
+              >
+                <SelectTrigger
+                  id="story-filter-status"
+                  className="w-full"
+                  aria-label="Filter status"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {BATCH_STATUS_ITEMS.map((item) => (
+                    <SelectItem key={item.value} value={item.value}>
+                      {item.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          </DataTableFilterPopover>
+        }
+      />
+    </div>
+  )
+}

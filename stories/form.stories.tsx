@@ -64,7 +64,7 @@ export const LabUnlockForm: Story = () => {
                 {(field) => (
                   <field.TextField
                     label="NIM Mahasiswa"
-                    placeholder="Contoh: 2201020045"
+                    placeholder="Contoh: 2201020045…"
                     inputMode="numeric"
                     spellCheck={false}
                     translate="no"
@@ -77,7 +77,7 @@ export const LabUnlockForm: Story = () => {
                 {(field) => (
                   <field.TextareaField
                     label="Alasan Operasional"
-                    placeholder="Contoh: Peramban terputus saat pindah komputer di lab B"
+                    placeholder="Contoh: Peramban terputus saat pindah komputer di lab B…"
                     rows={3}
                   />
                 )}

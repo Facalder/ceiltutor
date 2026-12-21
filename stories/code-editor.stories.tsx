@@ -66,6 +66,7 @@ export const GoEditorWithDraftPersistence: Story = () => {
       <CodeEditor
         title="sum_even.go"
         language="go"
+        enableAutocomplete
         value={code}
         savedValue={savedCode}
         onChange={setCode}
