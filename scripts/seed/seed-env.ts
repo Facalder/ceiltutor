@@ -1,6 +1,6 @@
 import { parseArgs } from 'node:util'
 import { z } from 'zod'
-import { staffPasswordSchema } from '@/shared/auth'
+import { pinSchema, staffPasswordSchema } from '@/shared/auth'
 
 function emptyToUndefined(value: unknown): unknown {
   return typeof value === 'string' && value.trim() === '' ? undefined : value
@@ -19,7 +19,9 @@ export const seedEnvSchema = z
   .object({
     SEED_ADMIN_EMAIL: optionalTrimmedString.pipe(normalizedEmailSchema.optional()),
     SEED_ADMIN_PASSWORD: optionalTrimmedString.pipe(staffPasswordSchema.optional()),
-    SEED_ADMIN_NAME: z.string().trim().min(2).max(120).default('Administrator CeilTutor')
+    SEED_ADMIN_NAME: z.string().trim().min(2).max(120).default('Administrator CeilTutor'),
+    SEED_DEMO_MODERATOR_PASSWORD: optionalTrimmedString.pipe(staffPasswordSchema.optional()),
+    SEED_DEMO_STUDENT_PIN: optionalTrimmedString.pipe(pinSchema.optional())
   })
   .superRefine((data, ctx) => {
     const hasEmail = Boolean(data.SEED_ADMIN_EMAIL)

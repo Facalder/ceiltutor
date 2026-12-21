@@ -20,6 +20,16 @@ describe('seed helpers and load runner utilities', () => {
     })
     expect(configured.SEED_ADMIN_EMAIL).toBe('admin@ceiltutor.local')
 
+    const withDemoCredentials = parseSeedEnv({
+      SEED_DEMO_MODERATOR_PASSWORD: 'StrongModPassword123',
+      SEED_DEMO_STUDENT_PIN: '654321'
+    })
+    expect(withDemoCredentials.SEED_DEMO_MODERATOR_PASSWORD).toBe('StrongModPassword123')
+    expect(withDemoCredentials.SEED_DEMO_STUDENT_PIN).toBe('654321')
+
+    expect(() => parseSeedEnv({ SEED_DEMO_STUDENT_PIN: '123' })).toThrow()
+    expect(() => parseSeedEnv({ SEED_DEMO_MODERATOR_PASSWORD: 'short' })).toThrow()
+
     const catalog = buildRbacSeedCatalog()
     expect(catalog.roles).toHaveLength(3)
     expect(catalog.permissions.length).toBeGreaterThanOrEqual(28)

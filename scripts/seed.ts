@@ -5,6 +5,8 @@ import { seedAdminAccount } from './seed/seed-admin'
 import { parseSeedEnv } from './seed/seed-env'
 import { seedDefaultExperimentData } from './seed/seed-experiment'
 import { ensureRoleAssignment, seedRbacCatalog } from './seed/seed-rbac'
+import { seedResearchFlowSampleData } from './seed/seed-research-flow'
+import { seedUsersAndLabs } from './seed/seed-users-and-labs'
 
 async function runSeed(): Promise<void> {
   const serverEnv = getEnv()
@@ -28,16 +30,34 @@ async function runSeed(): Promise<void> {
       if (adminId && adminRoleId) {
         await ensureRoleAssignment(tx, adminId, adminRoleId, adminId)
       }
-      await seedDefaultExperimentData(tx, serverEnv, adminId)
+
+      const experiment = await seedDefaultExperimentData(tx, serverEnv, adminId)
+      const usersAndLabs = await seedUsersAndLabs(tx, {
+        roleIds: rbac.roleIds,
+        actorId: adminId,
+        moderatorPassword: seedEnv.SEED_DEMO_MODERATOR_PASSWORD,
+        studentPin: seedEnv.SEED_DEMO_STUDENT_PIN
+      })
+      await seedResearchFlowSampleData(tx, {
+        experiment,
+        usersAndLabs,
+        pseudonymSecret: serverEnv.BETTER_AUTH_SECRET,
+        actorId: adminId
+      })
+
       return {
         adminStatus: adminResult?.status ?? 'skipped',
         rolesCount: rbac.roleIds.size,
-        permissionsCount: rbac.permissionCount
+        permissionsCount: rbac.permissionCount,
+        problemsCount: experiment.problemIds.size,
+        labsCount: usersAndLabs.labSessionIds.size,
+        studentsCount: usersAndLabs.students.length,
+        moderatorsCount: usersAndLabs.moderators.length
       }
     })
 
     console.info(
-      `Seed selesai: admin=${summary.adminStatus}, roles=${summary.rolesCount}, permissions=${summary.permissionsCount}`
+      `Seed selesai: admin=${summary.adminStatus}, roles=${summary.rolesCount}, permissions=${summary.permissionsCount}, problems=${summary.problemsCount}, labs=${summary.labsCount}, moderators=${summary.moderatorsCount}, students=${summary.studentsCount}`
     )
   } finally {
     await closeDbPool()
