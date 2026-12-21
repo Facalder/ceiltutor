@@ -1,4 +1,8 @@
 import 'server-only'
+import type {
+  SystemMonitoringLlmCooldownDto,
+  SystemMonitoringTableStatDto
+} from '@/shared/api-contract'
 
 export interface HealthReadinessResult {
   ready: boolean
@@ -8,4 +12,20 @@ export interface HealthReadinessResult {
     cache: 'ok' | 'error'
   }
   timestamp: string
+}
+
+export interface NeonDatabaseMetrics {
+  sizeBytes: number
+  sizeLabel: string
+  cacheHitPct: number | null
+  activeConnections: number
+  topTables: SystemMonitoringTableStatDto[]
+}
+
+export interface AiMonitoringMetrics {
+  activeConfigsCount: number
+  cooldownConfigs: SystemMonitoringLlmCooldownDto[]
+  recentTotalCallsCount: number
+  recentErrorCallsCount: number
+  recentRateLimitedCount: number
 }

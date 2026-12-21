@@ -1,12 +1,16 @@
+import type { MiddlewareHandler } from 'hono'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
 import { createApiApp } from '@/server/api/app'
+import { UnauthorizedError } from '@/server/api/errors'
+import type { AppEnv } from '@/server/api/types'
 import { resetServerEnvCache } from '@/server/env'
 import { resetLoggerCache } from '@/server/logging/logger'
 import { createHealthController } from '@/server/modules/health/health.controller'
 import { createHealthService } from '@/server/modules/health/health.service'
+import type { SystemMonitoringSnapshotDto } from '@/shared/api-contract'
 
 function stubTestEnv() {
   vi.stubEnv('NODE_ENV', 'test')
@@ -171,5 +175,92 @@ describe('API integration middlewares and healthcheck', () => {
     })
     const degradedRes = await degradedApp.request('/api/v1/health/ready')
     expect(degradedRes.status).toBe(503)
+  })
+
+  it('guards system-monitor by admin RBAC, computes DB/AI alerts, and caches snapshots', async () => {
+    let cachedSnapshot: SystemMonitoringSnapshotDto | null = null
+    const fetchDatabaseMetrics = vi.fn(async () => ({
+      sizeBytes: 420 * 1024 * 1024,
+      sizeLabel: '420 MB',
+      cacheHitPct: 92.5,
+      activeConnections: 3,
+      topTables: [{ tableName: 'chat_turns', liveRows: 120, deadRows: 0, totalSizeLabel: '12 MB' }]
+    }))
+    const fetchAiMetrics = vi.fn(async () => ({
+      activeConfigsCount: 2,
+      cooldownConfigs: [
+        {
+          id: '11111111-1111-4111-8111-111111111111',
+          name: 'Primary',
+          modelId: 'gemini-2.5-flash',
+          cooldownUntil: '2026-12-21T07:00:00.000Z',
+          consecutiveFailures: 3,
+          lastErrorCode: 'HTTP_429_RATE_LIMITED'
+        }
+      ],
+      recentTotalCallsCount: 10,
+      recentErrorCallsCount: 3,
+      recentRateLimitedCount: 3
+    }))
+    const fakeAuth: MiddlewareHandler<AppEnv> = async (c, next) => {
+      const role = c.req.header('x-test-role')
+      if (!role) throw new UnauthorizedError()
+      c.set('userId', '22222222-2222-4222-8222-222222222222')
+      c.set('userRole', role as 'admin' | 'moderator' | 'student')
+      await next()
+    }
+    const app = createApiApp({
+      enableSessionResolution: false,
+      enableRateLimit: false,
+      healthRouteController: createHealthController({
+        requireAuthMiddleware: fakeAuth,
+        service: createHealthService({
+          pingDatabase: async () => {},
+          probeCache: async () => {},
+          fetchDatabaseMetrics,
+          fetchAiMetrics,
+          readMonitorCache: async () => cachedSnapshot,
+          writeMonitorCache: async (snapshot) => {
+            cachedSnapshot = snapshot
+          }
+        })
+      })
+    })
+
+    expect((await app.request('/api/v1/health/system-monitor')).status).toBe(401)
+    expect(
+      (
+        await app.request('/api/v1/health/system-monitor', {
+          headers: { 'x-test-role': 'student' }
+        })
+      ).status
+    ).toBe(403)
+    expect(
+      (
+        await app.request('/api/v1/health/system-monitor', {
+          headers: { 'x-test-role': 'moderator' }
+        })
+      ).status
+    ).toBe(403)
+
+    const okRes = await app.request('/api/v1/health/system-monitor', {
+      headers: { 'x-test-role': 'admin' }
+    })
+    expect(okRes.status).toBe(200)
+    const body = (await okRes.json()) as { data: SystemMonitoringSnapshotDto }
+    expect(body.data.alerts.map((a) => a.id)).toEqual([
+      'db-storage-warning',
+      'db-cache-hit-low',
+      'ai-config-cooldown',
+      'ai-error-spike'
+    ])
+
+    await app.request('/api/v1/health/system-monitor', { headers: { 'x-test-role': 'admin' } })
+    expect(fetchDatabaseMetrics).toHaveBeenCalledTimes(1)
+
+    await app.request('/api/v1/health/system-monitor?refresh=true', {
+      headers: { 'x-test-role': 'admin' }
+    })
+    expect(fetchDatabaseMetrics).toHaveBeenCalledTimes(2)
   })
 })
