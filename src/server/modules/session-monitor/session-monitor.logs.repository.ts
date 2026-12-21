@@ -1,6 +1,7 @@
 import 'server-only'
-import { and, desc, eq, isNotNull, isNull, lt, or, type SQL } from 'drizzle-orm'
+import { and, desc, eq, ilike, isNotNull, isNull, lt, or, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { sessionAccessLogs, user } from '@/server/db/schema'
 import type { ListAccessLogsCursorFilter, SessionAccessLogRow } from './session-monitor.types'
@@ -55,7 +56,7 @@ function buildAccessLogsWhere(filter: ListAccessLogsCursorFilter): SQL | undefin
     conditions.push(isNull(sessionAccessLogs.reviewedAt))
   }
   if (filter.nim) {
-    conditions.push(eq(sessionAccessLogs.nim, filter.nim))
+    conditions.push(ilike(sessionAccessLogs.nim, toContainsIlikePattern(filter.nim)))
   }
   if (filter.cursorOccurredAt && filter.cursorId) {
     conditions.push(

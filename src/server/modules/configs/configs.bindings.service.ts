@@ -21,12 +21,11 @@ import type {
 import type { ConfigBindingRowRecord } from './configs.types'
 import {
   assertValidBindingScopePair,
-  buildPolicyResolutionCacheKey,
   CONFIG_RESOLUTION_VERSION_KEY,
   type ConfigsServiceDeps,
   getDefaultConfigsServiceDeps,
+  readCachedPolicyConfigDto,
   toConfigBindingDto,
-  toPolicyConfigDto,
   validateBindingCrossReferences
 } from './configs.helpers'
 
@@ -226,55 +225,39 @@ export function createConfigsBindingsService(customDeps?: Partial<ConfigsService
       context: ConfigResolutionContext,
       requestId: string | null = null
     ): Promise<EffectivePolicyResolutionDto> {
-      const resolved = await readThroughVersionedCache({
+      const candidates = await readThroughVersionedCache({
         versionKey: CONFIG_RESOLUTION_VERSION_KEY,
-        buildKey: (version) => buildPolicyResolutionCacheKey(version, context),
+        buildKey: (version) => `configs:policy:bindings:${version}`,
         ops: deps.cacheOps,
-        loader: async () => {
-          const candidates = await deps.bindingsRepository.listActiveCandidateBindings(
+        loader: async () =>
+          await deps.bindingsRepository.listActiveCandidateBindings(
             deps.getMaxPageLimit(),
             undefined,
             requestId ?? undefined
           )
-          const resolvedSet = resolveEffectiveConfigSet(candidates, context)
-
-          const boundPolicy = resolvedSet.policyConfigId
-            ? await deps.policyRepository.findPolicyConfigById(
-                resolvedSet.policyConfigId,
-                false,
-                undefined,
-                requestId ?? undefined
-              )
-            : null
-
-          const policyRow =
-            boundPolicy ??
-            (await deps.policyRepository.findActiveDefaultPolicyConfig(
-              undefined,
-              requestId ?? undefined
-            ))
-
-          if (!policyRow) {
-            throw new NotFoundError('Belum ada konfigurasi policy aktif yang tersedia')
-          }
-
-          return {
-            policyConfig: toPolicyConfigDto(policyRow),
-            matchedBindingIds: resolvedSet.matchedBindingIds,
-            resolvedFromFallback: boundPolicy === null,
-            promptConfigId: resolvedSet.promptConfigId,
-            llmConfigId: resolvedSet.llmConfigId,
-            tamInstrumentId: resolvedSet.tamInstrumentId,
-            consentProtocolId: resolvedSet.consentProtocolId,
-            extraOverrides: resolvedSet.extraOverrides
-          }
-        }
       })
+      const resolvedSet = resolveEffectiveConfigSet(candidates ?? [], context)
 
-      if (!resolved) {
+      const boundPolicy = resolvedSet.policyConfigId
+        ? await readCachedPolicyConfigDto(deps, resolvedSet.policyConfigId, requestId)
+        : null
+
+      const policyConfig = boundPolicy ?? (await readCachedPolicyConfigDto(deps, null, requestId))
+
+      if (!policyConfig) {
         throw new NotFoundError('Belum ada konfigurasi policy aktif yang tersedia')
       }
-      return resolved
+
+      return {
+        policyConfig,
+        matchedBindingIds: resolvedSet.matchedBindingIds,
+        resolvedFromFallback: boundPolicy === null,
+        promptConfigId: resolvedSet.promptConfigId,
+        llmConfigId: resolvedSet.llmConfigId,
+        tamInstrumentId: resolvedSet.tamInstrumentId,
+        consentProtocolId: resolvedSet.consentProtocolId,
+        extraOverrides: resolvedSet.extraOverrides
+      }
     },
 
     async previewEffectivePolicy(

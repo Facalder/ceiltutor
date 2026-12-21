@@ -6,16 +6,20 @@ import {
 } from '@/shared/prompts'
 import type { PromptConfigRowRecord, PromptProblemContext } from './prompts.types'
 
+function sanitizeContextTag(value: string): string {
+  return value.replace(/<\/?PROBLEM_CONTEXT>/gi, '')
+}
+
 export function formatProblemContextBlock(problem: PromptProblemContext): string {
   return [
     '<PROBLEM_CONTEXT>',
-    `Judul: ${problem.title}`,
-    `Bahasa: ${problem.language}`,
+    `Judul: ${sanitizeContextTag(problem.title)}`,
+    `Bahasa: ${sanitizeContextTag(problem.language)}`,
     'Deskripsi Tugas:',
-    problem.description,
+    sanitizeContextTag(problem.description),
     'Kode Awal (Berisi Kesalahan Logika):',
-    '```' + problem.language,
-    problem.starterCode,
+    '```' + sanitizeContextTag(problem.language),
+    sanitizeContextTag(problem.starterCode),
     '```',
     '</PROBLEM_CONTEXT>'
   ].join('\n')
@@ -45,16 +49,12 @@ export function assembleStage2SystemPrompt(
   problem: PromptProblemContext
 ): string {
   const directiveBlock = `<HINT_CEILING_POLICY>\n${directive.systemPromptFragment}\n</HINT_CEILING_POLICY>`
-  const withDirective = injectPlaceholder(
+  const withProblem = injectPlaceholder(
     promptConfig.stage2TreatmentPrompt,
-    PROMPT_PLACEHOLDER_POLICY_DIRECTIVE,
-    directiveBlock
-  )
-  return injectPlaceholder(
-    withDirective,
     PROMPT_PLACEHOLDER_PROBLEM_CONTEXT,
     formatProblemContextBlock(problem)
   )
+  return injectPlaceholder(withProblem, PROMPT_PLACEHOLDER_POLICY_DIRECTIVE, directiveBlock)
 }
 
 export function assembleControlSystemPrompt(
@@ -63,14 +63,10 @@ export function assembleControlSystemPrompt(
   problem: PromptProblemContext
 ): string {
   const directiveBlock = `<BASELINE_POLICY>\n${directive.systemPromptFragment}\n</BASELINE_POLICY>`
-  const withDirective = injectPlaceholder(
+  const withProblem = injectPlaceholder(
     promptConfig.controlSystemPrompt,
-    PROMPT_PLACEHOLDER_POLICY_DIRECTIVE,
-    directiveBlock
-  )
-  return injectPlaceholder(
-    withDirective,
     PROMPT_PLACEHOLDER_PROBLEM_CONTEXT,
     formatProblemContextBlock(problem)
   )
+  return injectPlaceholder(withProblem, PROMPT_PLACEHOLDER_POLICY_DIRECTIVE, directiveBlock)
 }

@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { llmConfigs, promptConfigs } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
@@ -39,7 +40,7 @@ function buildPromptWhereClause(filter: ListPromptConfigsFilter): SQL | undefine
     conditions.push(eq(promptConfigs.isFrozen, filter.isFrozen))
   }
   if (filter.search) {
-    conditions.push(ilike(promptConfigs.version, `%${filter.search}%`))
+    conditions.push(ilike(promptConfigs.version, toContainsIlikePattern(filter.search)))
   }
   return conditions.length > 0 ? and(...conditions) : undefined
 }

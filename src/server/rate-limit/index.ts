@@ -4,6 +4,7 @@ import type { Context, MiddlewareHandler } from 'hono'
 import { MemoryStore, rateLimiter } from 'hono-rate-limiter'
 import { RateLimitError, ServiceUnavailableError } from '@/server/api/errors'
 import type { AppEnv } from '@/server/api/types'
+import { extractTrustedClientIp } from '@/server/auth/session-guard'
 import { getEnv } from '@/server/env'
 
 export type RateLimitScope = 'api' | 'ai'
@@ -16,39 +17,14 @@ export interface RateLimitOptions {
   keyGenerator?: (c: Context<AppEnv>) => string | Promise<string>
 }
 
-function resolveClientIdentifier(
-  c: Context<AppEnv>,
-  scope: RateLimitScope,
-  trustProxyHeaders: boolean
-): string {
+function resolveClientIdentifier(c: Context<AppEnv>, scope: RateLimitScope): string {
   const authenticatedUserId = c.get('userId')
   if (authenticatedUserId) {
     return `${scope}:user:${authenticatedUserId}`
   }
 
-  if (!trustProxyHeaders) {
-    return `${scope}:anonymous`
-  }
-
-  const cfIp = c.req.header('cf-connecting-ip')
-  if (cfIp) {
-    return `${scope}:${cfIp.trim()}`
-  }
-
-  const forwardedFor = c.req.header('x-forwarded-for')
-  if (forwardedFor) {
-    const firstIp = forwardedFor.split(',')[0]?.trim()
-    if (firstIp) {
-      return `${scope}:${firstIp}`
-    }
-  }
-
-  const realIp = c.req.header('x-real-ip')
-  if (realIp) {
-    return `${scope}:${realIp.trim()}`
-  }
-
-  return `${scope}:anonymous`
+  const clientIp = extractTrustedClientIp(c)
+  return clientIp ? `${scope}:${clientIp}` : `${scope}:anonymous`
 }
 
 function resolveBinding(
@@ -77,8 +53,7 @@ export function buildRateLimitMiddleware(options: RateLimitOptions): MiddlewareH
     options.limit ??
     (options.scope === 'ai' ? env.AI_RATE_LIMIT_PER_MIN : env.API_RATE_LIMIT_PER_MIN)
   const keyGenerator =
-    options.keyGenerator ??
-    ((c: Context<AppEnv>) => resolveClientIdentifier(c, options.scope, env.TRUST_PROXY_HEADERS))
+    options.keyGenerator ?? ((c: Context<AppEnv>) => resolveClientIdentifier(c, options.scope))
 
   if (env.RATE_LIMIT_DRIVER === 'cloudflare' || options.binding) {
     return rateLimiter<AppEnv>({

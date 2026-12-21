@@ -39,6 +39,7 @@ export const llmConfigsLogsRepository = {
     executor: DbExecutor = getDb(),
     requestId?: string
   ): Promise<void> {
+    const usedAtIso = usedAt.toISOString()
     await measureDbQuery(
       'llmConfigs.recordSuccess',
       () =>
@@ -46,7 +47,7 @@ export const llmConfigsLogsRepository = {
           .update(llmConfigs)
           .set({
             consecutiveFailures: 0,
-            cooldownUntil: null,
+            cooldownUntil: sql<Date | null>`CASE WHEN ${llmConfigs.cooldownUntil} IS NULL OR ${llmConfigs.cooldownUntil} <= ${usedAtIso}::timestamptz THEN NULL ELSE ${llmConfigs.cooldownUntil} END`,
             lastUsedAt: usedAt,
             lastErrorCode: null
           })
@@ -66,6 +67,7 @@ export const llmConfigsLogsRepository = {
     executor: DbExecutor = getDb(),
     requestId?: string
   ): Promise<void> {
+    const cooldownIso = params.cooldownUntil ? params.cooldownUntil.toISOString() : null
     await measureDbQuery(
       'llmConfigs.recordFailure',
       () =>
@@ -75,7 +77,9 @@ export const llmConfigsLogsRepository = {
             consecutiveFailures: sql`${llmConfigs.consecutiveFailures} + 1`,
             lastUsedAt: params.failedAt,
             lastErrorCode: params.errorCode,
-            cooldownUntil: params.cooldownUntil,
+            cooldownUntil: cooldownIso
+              ? sql<Date | null>`GREATEST(COALESCE(${llmConfigs.cooldownUntil}, to_timestamp(0)), ${cooldownIso}::timestamptz)`
+              : llmConfigs.cooldownUntil,
             ...(params.isRateLimited ? { lastRateLimitedAt: params.failedAt } : {})
           })
           .where(eq(llmConfigs.id, params.id)),

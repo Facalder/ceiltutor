@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, asc, desc, eq, ilike, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { problems } from '@/server/db/schema'
 import { softDeleteRecord } from '@/server/db/soft-delete'
@@ -52,7 +53,7 @@ function buildProblemsWhereClause(filter: ListProblemsFilter): SQL | undefined {
     conditions.push(eq(problems.isFrozen, filter.isFrozen))
   }
   if (filter.search) {
-    const pattern = `%${filter.search}%`
+    const pattern = toContainsIlikePattern(filter.search)
     conditions.push(
       or(
         ilike(problems.code, pattern),

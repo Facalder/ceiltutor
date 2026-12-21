@@ -84,3 +84,8 @@ export function decodeTimestampIdCursor(
   }
   return { timestamp, id }
 }
+
+export function toContainsIlikePattern(rawSearch: string): string {
+  const escaped = rawSearch.replace(/[\\%_]/g, '\\$&')
+  return `%${escaped}%`
+}

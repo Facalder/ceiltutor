@@ -1,6 +1,7 @@
 import 'server-only'
-import { and, desc, eq, gte, lt, lte, or, type SQL } from 'drizzle-orm'
+import { and, desc, eq, gte, ilike, lt, lte, or, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { auditLogs, user } from '@/server/db/schema'
 import type { AuditLogRow } from './audit-logs.types'
@@ -44,10 +45,10 @@ export const auditLogsRepository = {
       conditions.push(eq(auditLogs.actorId, filter.actorId))
     }
     if (filter.action) {
-      conditions.push(eq(auditLogs.action, filter.action))
+      conditions.push(ilike(auditLogs.action, toContainsIlikePattern(filter.action)))
     }
     if (filter.entityType) {
-      conditions.push(eq(auditLogs.entityType, filter.entityType))
+      conditions.push(ilike(auditLogs.entityType, toContainsIlikePattern(filter.entityType)))
     }
     if (filter.entityId) {
       conditions.push(eq(auditLogs.entityId, filter.entityId))

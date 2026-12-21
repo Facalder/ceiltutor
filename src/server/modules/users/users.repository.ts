@@ -1,6 +1,7 @@
 import 'server-only'
 import { and, asc, desc, eq, ilike, inArray, isNull, or, sql, type SQL } from 'drizzle-orm'
 import { type DbExecutor, getDb } from '@/server/db'
+import { toContainsIlikePattern } from '@/server/db/pagination'
 import { measureDbQuery } from '@/server/db/query-guard'
 import { tutorSessions, user } from '@/server/db/schema'
 import type { ExperimentGroup, UserRole } from '@/shared/constants'
@@ -37,7 +38,7 @@ function buildUsersWhereClause(filter: ListUsersFilter): SQL | undefined {
     conditions.push(eq(user.banned, filter.banned))
   }
   if (filter.search) {
-    const pattern = `%${filter.search}%`
+    const pattern = toContainsIlikePattern(filter.search)
     const searchCond = or(
       ilike(user.name, pattern),
       ilike(user.nim, pattern),

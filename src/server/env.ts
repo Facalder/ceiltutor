@@ -52,6 +52,7 @@ export const serverEnvSchema = z
     GEMINI_TIMEOUT_MS: z.coerce.number().int().positive(),
     LLM_MAX_CONCURRENCY: z.coerce.number().int().positive(),
     LLM_RATE_LIMIT_COOLDOWN_SECONDS: z.coerce.number().int().positive(),
+    CHAT_HISTORY_MAX_TURNS: z.coerce.number().int().positive().default(20),
     CLOUDFLARE_AI_GATEWAY_URL: optionalUrlEnv,
     CLOUDFLARE_AI_GATEWAY_TOKEN: optionalStringEnv,
     CACHE_DRIVER: z.enum(['cloudflare-kv', 'memory']),
