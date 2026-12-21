@@ -4,7 +4,7 @@ import * as React from 'react'
 import { EyeIcon, EyeSlashIcon } from '@phosphor-icons/react'
 import { Button } from '@/components/ui/button'
 import { Field, FieldDescription, FieldError, FieldLabel } from '@/components/ui/field'
-import { isFieldInvalid, useFieldContext } from '@/components/ui/form'
+import { buildFieldDescribedBy, isFieldInvalid, useFieldContext } from '@/components/ui/form'
 import {
   InputGroup,
   InputGroupAddon,
@@ -38,6 +38,7 @@ export function AuthPinOtpField({
   const invalid =
     (field.state.meta.isBlurred || hasCompleteMismatchCheck || submissionAttempts > 0) &&
     !field.state.meta.isValid
+  const describedBy = buildFieldDescribedBy(field.name, description !== undefined, invalid)
 
   return (
     <Field
@@ -57,7 +58,7 @@ export function AuthPinOtpField({
           aria-label={visible ? 'Sembunyikan PIN' : 'Tampilkan PIN'}
           onClick={() => setVisible((prev) => !prev)}
           disabled={disabled}
-          className="h-5 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+          className="text-muted-foreground hover:text-foreground"
         >
           {visible ? (
             <EyeSlashIcon data-icon="inline-start" aria-hidden="true" />
@@ -72,6 +73,7 @@ export function AuthPinOtpField({
         name={field.name}
         maxLength={6}
         pattern={REGEXP_ONLY_DIGITS}
+        inputMode="numeric"
         masked={!visible}
         autoComplete={autoComplete}
         containerClassName="w-full"
@@ -79,6 +81,7 @@ export function AuthPinOtpField({
         onChange={(nextValue) => field.handleChange(nextValue)}
         onBlur={field.handleBlur}
         disabled={disabled}
+        aria-describedby={describedBy}
         aria-invalid={invalid || undefined}
       >
         <InputOTPGroup variant="separated" aria-invalid={invalid || undefined}>
@@ -90,8 +93,10 @@ export function AuthPinOtpField({
           <InputOTPSlot index={5} aria-invalid={invalid || undefined} />
         </InputOTPGroup>
       </InputOTP>
-      {description !== undefined && <FieldDescription>{description}</FieldDescription>}
-      {invalid && <FieldError errors={field.state.meta.errors} />}
+      {description !== undefined && (
+        <FieldDescription id={`${field.name}-description`}>{description}</FieldDescription>
+      )}
+      {invalid && <FieldError id={`${field.name}-error`} errors={field.state.meta.errors} />}
     </Field>
   )
 }
@@ -113,6 +118,7 @@ export function AuthPasswordField({
   const [visible, setVisible] = React.useState(false)
   const submissionAttempts = field.form.state.submissionAttempts
   const invalid = isFieldInvalid(field.state.meta, submissionAttempts)
+  const describedBy = buildFieldDescribedBy(field.name, false, invalid)
 
   return (
     <Field
@@ -134,6 +140,7 @@ export function AuthPasswordField({
           spellCheck={false}
           translate="no"
           disabled={disabled}
+          aria-describedby={describedBy}
           aria-invalid={invalid || undefined}
         />
         <InputGroupAddon align="inline-end">
@@ -148,7 +155,7 @@ export function AuthPasswordField({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      {invalid && <FieldError errors={field.state.meta.errors} />}
+      {invalid && <FieldError id={`${field.name}-error`} errors={field.state.meta.errors} />}
     </Field>
   )
 }

@@ -23,11 +23,15 @@ export default function GlobalError({ error, reset }: GlobalErrorProps) {
                 Terjadi kesalahan tak terduga. Muat ulang aplikasi untuk melanjutkan sesi Anda.
               </p>
               {error.digest ? (
-                <p className="font-mono text-xs text-muted-foreground">Referensi: {error.digest}</p>
+                <p className="type-code text-muted-foreground">Referensi: {error.digest}</p>
               ) : null}
             </div>
             <Button type="button" onClick={reset}>
-              <ArrowCounterClockwiseIcon weight="duotone" data-icon="inline-start" />
+              <ArrowCounterClockwiseIcon
+                weight="duotone"
+                data-icon="inline-start"
+                aria-hidden="true"
+              />
               Muat Ulang Aplikasi
             </Button>
           </div>

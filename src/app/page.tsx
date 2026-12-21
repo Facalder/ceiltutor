@@ -1,8 +1,11 @@
-export default function HomePage() {
-  return (
-    <main>
-      <h1>CeilTutor</h1>
-      <p>Platform eksperimen tutor debugging berbasis kebijakan Hint Ceiling (HC0–HC3).</p>
-    </main>
-  )
+import { redirect } from 'next/navigation'
+import { getOptionalServerSession } from '@/server/auth/server-session'
+import { APP_ROUTES, resolveRoleHomePath } from '@/shared/routes'
+
+export default async function HomePage() {
+  const session = await getOptionalServerSession()
+  if (session) {
+    redirect(resolveRoleHomePath(session.user.role))
+  }
+  redirect(APP_ROUTES.login)
 }

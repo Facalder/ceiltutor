@@ -1,30 +1,18 @@
-import { apiClient } from '@/lib/axios'
+import { apiClient, unwrapApiResponse } from '@/lib/axios'
 import type { ApiResponse } from '@/shared/api-contract'
-import { ApiClientError } from '@/shared/api-error'
 import type {
   AuthSessionResponseDto,
+  ChangeOwnPasswordInput,
+  ChangePasswordResultDto,
   LogoutResponseDto,
   StaffLoginInput,
   StudentActivatePinInput,
   StudentLoginInput
 } from '../types'
 
-function unwrapApiData<T>(envelope: ApiResponse<T>): T {
-  if (!envelope.success) {
-    throw new ApiClientError({
-      code: envelope.error.code,
-      message: envelope.error.message,
-      status: 400,
-      details: envelope.error.details,
-      requestId: envelope.meta?.requestId
-    })
-  }
-  return envelope.data
-}
-
 export async function getCurrentAuthSession(): Promise<AuthSessionResponseDto> {
   const response = await apiClient.get<ApiResponse<AuthSessionResponseDto>>('/auth/me')
-  return unwrapApiData(response.data)
+  return unwrapApiResponse(response.data)
 }
 
 export async function loginStudent(input: StudentLoginInput): Promise<AuthSessionResponseDto> {
@@ -32,7 +20,7 @@ export async function loginStudent(input: StudentLoginInput): Promise<AuthSessio
     '/auth/student/login',
     input
   )
-  return unwrapApiData(response.data)
+  return unwrapApiResponse(response.data)
 }
 
 export async function activateStudentPin(
@@ -42,7 +30,7 @@ export async function activateStudentPin(
     '/auth/student/activate-pin',
     input
   )
-  return unwrapApiData(response.data)
+  return unwrapApiResponse(response.data)
 }
 
 export async function loginStaff(input: StaffLoginInput): Promise<AuthSessionResponseDto> {
@@ -50,10 +38,20 @@ export async function loginStaff(input: StaffLoginInput): Promise<AuthSessionRes
     '/auth/staff/login',
     input
   )
-  return unwrapApiData(response.data)
+  return unwrapApiResponse(response.data)
 }
 
 export async function logoutAuthSession(): Promise<LogoutResponseDto> {
   const response = await apiClient.post<ApiResponse<LogoutResponseDto>>('/auth/logout')
-  return unwrapApiData(response.data)
+  return unwrapApiResponse(response.data)
+}
+
+export async function changeOwnPassword(
+  input: ChangeOwnPasswordInput
+): Promise<ChangePasswordResultDto> {
+  const response = await apiClient.post<ApiResponse<ChangePasswordResultDto>>(
+    '/auth/change-password',
+    input
+  )
+  return unwrapApiResponse(response.data)
 }
