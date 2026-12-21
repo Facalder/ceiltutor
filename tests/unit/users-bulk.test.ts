@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 vi.mock('server-only', () => ({}))
 
+import {
+  draftRowsToStudentsInput,
+  parseBulkStudentsRaw,
+  studentsInputToDraftRows
+} from '@/features/admin-dashboard/components/users/bulk-import-helpers'
 import { ConflictError, ForbiddenError, ValidationError } from '@/server/api/errors'
 import type { RequestActorContext } from '@/server/auth/permissions'
 import type { DbTransaction } from '@/server/db'
@@ -170,5 +175,30 @@ describe('bulk student import service', () => {
     ])
     expect(harness.roleAssignments).toHaveLength(2)
     expect(harness.auditLogs[0]?.action).toBe('user.bulk_students_imported')
+  })
+
+  it('parses CSV, semicolon, and Excel tab-separated pastes and converts to manual rows', () => {
+    const excelPaste =
+      'Budi\tbudi@student.ac.id\t2201001\tpilot\t123456\nSiti;siti@student.ac.id;2201002;control;'
+    const parsed = parseBulkStudentsRaw(excelPaste)
+    expect(parsed).toEqual([
+      {
+        name: 'Budi',
+        email: 'budi@student.ac.id',
+        nim: '2201001',
+        experimentGroup: 'pilot',
+        initialPin: '123456'
+      },
+      {
+        name: 'Siti',
+        email: 'siti@student.ac.id',
+        nim: '2201002',
+        experimentGroup: 'control',
+        initialPin: undefined
+      }
+    ])
+
+    const draftRows = studentsInputToDraftRows(parsed)
+    expect(draftRowsToStudentsInput(draftRows)).toEqual(parsed)
   })
 })
